@@ -7,7 +7,7 @@ import pandas as pd
 import streamlit as st
 
 from engine import config, database, market
-from leo.agents import money
+from engine.text import money
 from sources import news
 
 LIBRARY = Path(__file__).parent / "static" / "lightweight-charts.js"

@@ -1,16 +1,19 @@
 """Background jobs, in a separate process: python -m worker.main
 
-Prices and news stay fresh, and once a day the model's old forecasts are checked and new ones are made.
+Alerts are checked every minute. Prices and news stay fresh, and once a day the model's old forecasts are
+checked and new ones are made. The morning brief comes at 08:00 and the weekly report on Saturday at 09:00.
 Jobs only run while the laptop is awake.
 """
 
 import logging
 import subprocess
 import sys
+from datetime import datetime
 
 from apscheduler.schedulers.blocking import BlockingScheduler
 
-from engine import config, database, market
+from engine import alerts, config, database, market, notify, portfolio
+from leo import briefs
 from sources import news
 
 log = logging.getLogger("worker")
@@ -42,16 +45,42 @@ def daily_job() -> None:
     log.info("pipeline: %s", (done.stdout if done.returncode == 0 else done.stderr[-2000:]).strip())
 
 
+def catch_up() -> None:
+    """Whatever was missed while the laptop was off."""
+    news_job()
+    daily_job()
+    brief_job()
+
+
+def alerts_job() -> None:
+    alerts.check()
+    notify.deliver()
+    with database.connect() as db:
+        db.execute("INSERT OR REPLACE INTO settings VALUES ('worker_seen', ?)", (database.now(),))
+
+
+def brief_job(now: datetime | None = None) -> None:
+    """Make whichever briefs are due today. Safe to run often: each is only made once."""
+    now = now or datetime.now(briefs.INDIA)
+    if now.hour >= 8:
+        market.freshen(portfolio.owned_symbols())
+        briefs.make("morning", now.date())
+    if now.weekday() == 5 and now.hour >= 9:
+        briefs.make("weekly", now.date())
+    notify.deliver()
+
+
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
-    logging.getLogger("httpx").setLevel(logging.WARNING)
+    logging.getLogger("apscheduler").setLevel(logging.WARNING)
     scheduler = BlockingScheduler(
         timezone="Asia/Kolkata", job_defaults={"coalesce": True, "max_instances": 1, "misfire_grace_time": 6 * 3600})
     scheduler.add_job(news_job, "interval", minutes=30)
     # 06:30 in India: the Indian, US and crypto (UTC) days are all finished by then.
     scheduler.add_job(daily_job, "cron", hour=6, minute=30)
-    news_job()
-    daily_job()  # catch up on whatever was missed while the laptop was off
+    scheduler.add_job(alerts_job, "interval", minutes=1, next_run_time=datetime.now(briefs.INDIA))
+    scheduler.add_job(brief_job, "cron", hour="8-23", minute=0)  # hourly, so a sleeping laptop still catches up
+    scheduler.add_job(catch_up)
     log.info("Worker is running. Press Ctrl+C to stop.")
     try:
         scheduler.start()

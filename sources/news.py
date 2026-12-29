@@ -161,3 +161,14 @@ def latest(symbols: list[str] | None = None, since: str | None = None, until: st
             ORDER BY published_at DESC, id DESC LIMIT ?""",
         (since, since, until, until, *(symbols or []), limit))
     return [{**n, "symbols": sorted(n["symbols"].split(",")) if n["symbols"] else []} for n in found]
+
+
+# Paperwork that companies must file but that does not move a price.
+ROUTINE = re.compile(
+    r"trading window|newspaper|clipping|share certificate|duplicate certificate|loss of (?:share )?certificate|"
+    r"compliance certificate|regulation 74|esop|esos|employee stock|investor (?:meet|presentation|conference)|"
+    r"analysts?\b.*\bmeet|schedule of|reconciliation of share capital|\biepf\b|kyc", re.I)
+
+
+def important(items: list[dict]) -> list[dict]:
+    return [n for n in items if n["kind"] == "news" or not ROUTINE.search(n["title"])]

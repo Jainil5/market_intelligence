@@ -9,8 +9,9 @@ import re
 
 from engine import config, database, market, portfolio
 from engine.evidence import Evidence, as_dicts, number
+from engine.text import money, moved
 from leo import checks, client, prompts
-from leo.agents import DataAgent, NewsAgent, ResearchAgent, money, moved
+from leo.agents import DataAgent, NewsAgent, ResearchAgent
 from sources import news as news_source
 
 NO_REASON = "No clear reason found."
@@ -19,10 +20,11 @@ NO_ADVICE = "I can't tell you whether to buy, sell or keep anything, but here ar
 data, news, research = DataAgent(), NewsAgent(), ResearchAgent()
 
 
-def _explain(question: str, evidence: list[Evidence], length: str = "two or three") -> tuple[str, str]:
+def _explain(question: str, evidence: list[Evidence], length: str = "two or three",
+             use_ai: bool = True) -> tuple[str, str]:
     """(text, who wrote it). Two tries, then plain evidence."""
     issues: list[str] = []
-    for _ in range(2):
+    for _ in range(2 if use_ai else 0):
         answer = client.write(prompts.SYSTEM.format(length=length), prompts.user(question, evidence, issues))
         if answer is None:
             break
@@ -33,15 +35,16 @@ def _explain(question: str, evidence: list[Evidence], length: str = "two or thre
 
 
 def _answer(question: str, evidence: list[Evidence], strength: str | None = None, length: str = "two or three",
-            empty: str = "I have no saved data about that yet. Refresh prices and news, then ask again.") -> dict:
+            empty: str = "I have no saved data about that yet. Refresh prices and news, then ask again.",
+            use_ai: bool = True) -> dict:
     if not evidence:
         return {"text": empty, "strength": strength, "written_by": "evidence only", "evidence": []}
     number(evidence)
-    text, author = _explain(question, evidence, length)
+    text, author = _explain(question, evidence, length, use_ai)
     return {"text": text, "strength": strength, "written_by": author, "evidence": as_dicts(evidence)}
 
 
-def why_moved(symbol: str) -> dict:
+def why_moved(symbol: str, use_ai: bool = True) -> dict:
     """Why did it move? With a strength label worked out in Python."""
     info = database.instrument(symbol)
     symbol = info["symbol"]
@@ -55,7 +58,8 @@ def why_moved(symbol: str) -> dict:
         result = {"text": f"{NO_REASON} " + " ".join(f"{e.text} [{e.id}]" for e in facts),
                   "strength": strength, "written_by": "evidence only", "evidence": as_dicts(facts)}
     else:
-        result = _answer(f"Why did {info['name']} move on {move['date']}?", facts + stories, strength)
+        result = _answer(f"Why did {info['name']} move on {move['date']}?", facts + stories, strength,
+                         use_ai=use_ai)
     with database.connect() as db:
         db.execute("INSERT INTO explanations (symbol,date,text,strength,evidence,created_at) VALUES (?,?,?,?,?,?)",
                    (symbol, move["date"], result["text"], strength, json.dumps(result["evidence"]), database.now()))

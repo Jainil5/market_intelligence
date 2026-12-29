@@ -9,7 +9,7 @@ from zoneinfo import ZoneInfo
 
 import pandas as pd
 
-from engine import config, database
+from engine import config, database, indicators
 from sources import crypto, yahoo
 from sources.base import SourceError
 
@@ -115,14 +115,14 @@ def refresh(symbol: str) -> dict | None:
     return quote(symbol)
 
 
-def fresh_quote(symbol: str) -> dict | None:
+def fresh_quote(symbol: str, stock_wait: int = 1800) -> dict | None:
     """A quote for a screen. Fetches when ours is out of date, but never asks a source twice in quick succession."""
     info = database.instrument(symbol)
     symbol, market = info["symbol"], info["market"]
     have = quote(symbol)
     if config.is_demo() or (have and have["status"] == "live"):
         return have
-    wait = 20 if market == "CRYPTO" else 1800
+    wait = 20 if market == "CRYPTO" else stock_wait
     if time_module.monotonic() - _last_try.get(symbol, float("-inf")) < wait:
         return have
     _last_try[symbol] = time_module.monotonic()
@@ -270,3 +270,47 @@ def median_change(market: str, day: str, exclude: str) -> tuple[float, int] | No
     if moves.empty:
         return None
     return float((moves["close"] / moves["previous"] - 1).median() * 100), len(moves)
+
+
+def plain(value):
+    """Decimals to text: at least two decimals, at most eight."""
+    if isinstance(value, dict):
+        return {k: plain(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [plain(v) for v in value]
+    if isinstance(value, Decimal):
+        text = f"{value:.8f}".rstrip("0")
+        whole, _, part = text.partition(".")
+        return f"{whole}.{part.ljust(2, '0')}"
+    return value
+
+
+def table(market: str) -> list[dict]:
+    """One row per instrument with recent performance, from daily closes. Best over the past month first."""
+    spans = {"1d": 1, "1w": 7, "1mo": 30, "3mo": 91, "1y": 365}
+    since = (date.today() - timedelta(days=420)).isoformat()
+    with database.connect() as db:
+        data = pd.read_sql_query(
+            "SELECT c.symbol, i.name, i.sector, i.currency, c.date, c.high, c.close FROM candles c "
+            "JOIN instruments i USING (symbol) WHERE i.market = ? AND c.date >= ? ORDER BY c.symbol, c.date",
+            db, params=(market, since))
+    found = []
+    for symbol, bars in data.groupby("symbol"):
+        close, last = bars["close"], bars.iloc[-1]
+        day = date.fromisoformat(last["date"])
+        row = {"symbol": symbol, "name": last["name"], "sector": last["sector"], "currency": last["currency"],
+               "date": last["date"], "close": round(last["close"], 2)}
+        for label, days in spans.items():
+            if label == "1d":
+                before = close.iloc[-2] if len(close) > 1 else None
+            else:
+                older = close[bars["date"] <= (day - timedelta(days=days)).isoformat()]
+                before = older.iloc[-1] if len(older) else None
+            row[f"change_{label}_pct"] = None if before is None else round((last["close"] / before - 1) * 100, 2)
+        rsi, daily = indicators.rsi(close).iloc[-1], close.pct_change().tail(20).std() * 100
+        high = bars.loc[bars["date"] > (day - timedelta(days=365)).isoformat(), "high"].max()
+        row |= {"rsi_14": None if pd.isna(rsi) else round(float(rsi), 1),
+                "usual_daily_move_pct": None if pd.isna(daily) else round(float(daily), 2),
+                "from_1y_high_pct": round((last["close"] / high - 1) * 100, 2)}
+        found.append(row)
+    return sorted(found, key=lambda r: -(r["change_1mo_pct"] if r["change_1mo_pct"] is not None else -1e9))

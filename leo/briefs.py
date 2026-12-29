@@ -1,0 +1,93 @@
+"""The morning brief and the weekly report. Written by Python from saved facts, so every number is right."""
+
+from datetime import UTC, date, datetime, timedelta
+
+from engine import config, database, forecasts, market, notify, portfolio
+from engine.text import money, moved
+from sources import news
+
+INDIA = market.ZONES["IN"]
+
+
+def _portfolio(changes: dict[str, float], period: str) -> list[str]:
+    summary = portfolio.summary()
+    held = [h for h in summary["holdings"] if h["price"] is not None and h["quantity"]]
+    if not held:
+        return []
+    lines = [f"Your portfolio is worth {money(summary['total']['value'], 'INR', 0)}."]
+    ranked = sorted((h for h in held if h["symbol"] in changes), key=lambda h: -abs(changes[h["symbol"]]))
+    if ranked:
+        lines.append(f"Biggest moves in what you own, {period}: "
+                     + ", ".join(f"{h['name']} {moved(changes[h['symbol']])}" for h in ranked[:3]) + ".")
+    if summary["not_in_total"]:
+        lines.append("Not fully counted: " + ", ".join(sorted({m["symbol"] for m in summary["not_in_total"]})) + ".")
+    return lines
+
+
+def _markets(changes: dict[str, float] | None = None) -> list[str]:
+    lines = []
+    for code, name in config.MARKETS.items():
+        view = market.overview(code)
+        if not view["count"]:
+            continue
+        lead = view["indices"][0] if view["indices"] else None
+        if changes is None:
+            text = f"{name} on {view['date']}: {view['advancers']} rose and {view['decliners']} fell."
+            lines.append(text + (f" {lead['name']} {moved(lead['change_pct'])}." if lead else ""))
+        elif lead and lead["symbol"] in changes:
+            lines.append(f"{lead['name']} {moved(changes[lead['symbol']])}.")
+    return lines
+
+
+def _own_news(days: int, limit: int) -> list[str]:
+    owned = portfolio.owned_symbols()
+    since = (datetime.now(UTC) - timedelta(days=days)).isoformat(timespec="seconds")
+    items = news.important(news.latest(owned, since, limit=200))[:limit]
+    lines = [f"• {n['title'][:140]} ({n['source']}) {n['url']}" for n in items]
+    return ["News on what you own:", *lines] if lines else []
+
+
+def _week_changes(today: date) -> dict[str, float]:
+    """Percent change of each symbol from its last close at least 7 days ago to its newest close."""
+    cut = (today - timedelta(days=7)).isoformat()
+    found = {}
+    for row in database.rows(
+            """SELECT symbol, (SELECT close FROM candles WHERE symbol = i.symbol AND date <= ? AND date >= ?
+                               ORDER BY date DESC LIMIT 1) AS before,
+                      (SELECT close FROM candles WHERE symbol = i.symbol AND date > ? ORDER BY date DESC LIMIT 1) AS now
+               FROM instruments i""", (cut, (today - timedelta(days=14)).isoformat(), cut)):
+        if row["before"] and row["now"]:
+            found[row["symbol"]] = (row["now"] / row["before"] - 1) * 100
+    return found
+
+
+def morning(today: date) -> str:
+    owned = {s: market.quote(s) for s in portfolio.owned_symbols()}
+    changes = {s: float(q["change_pct"]) for s, q in owned.items() if q and q["change_pct"] is not None}
+    lines = _portfolio(changes, "in their latest session") + _markets() + _own_news(1, 5)
+    return "\n".join(lines or ["No prices are saved yet. Run: mi refresh"])
+
+
+def weekly(today: date) -> str:
+    changes = _week_changes(today)
+    lines = _portfolio(changes, "over the past week") + _markets(changes) + _own_news(7, 8)
+    fired = database.rows("SELECT COUNT(*) AS n FROM notifications WHERE kind = 'alert' AND created_at >= ?",
+                          ((datetime.now(UTC) - timedelta(days=7)).isoformat(timespec="seconds"),))[0]["n"]
+    if fired:
+        lines.append(f"Alerts this week: {fired}.")
+    record = forecasts.track_record(1)
+    if record["forecasts"]:
+        lines.append(f"Next-day model estimates checked so far: {record['forecasts']:,}. {record['verdict']}.")
+    return "\n".join(lines or ["No prices are saved yet. Run: mi refresh"])
+
+
+def make(kind: str, today: date | None = None) -> bool:
+    """Save today's brief as a notification. Returns False if it already exists."""
+    today = today or datetime.now(INDIA).date()
+    title, text = {"morning": ("Morning brief", morning), "weekly": ("Weekly report", weekly)}[kind]
+    with database.connect() as db:
+        if db.execute("SELECT 1 FROM notifications WHERE key = ?", (f"{kind}:{today}",)).fetchone():
+            return False
+    body = text(today)
+    with database.connect() as db:
+        return notify.queue(db, "brief", f"{title}, {today:%d %b %Y}", body, key=f"{kind}:{today}")

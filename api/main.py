@@ -6,6 +6,7 @@ Money is returned as text (for example "3520.50") so no precision is lost on the
 import subprocess
 import sys
 from collections.abc import Callable
+from datetime import datetime
 from decimal import Decimal
 from hmac import compare_digest
 from typing import Annotated, Literal
@@ -16,8 +17,8 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from brokers import csv_import
-from engine import config, database, forecasts, indicators, market, portfolio
-from leo import client, leo
+from engine import alerts, config, database, forecasts, indicators, market, notify, portfolio
+from leo import briefs, client, draft_alert, leo
 from sources import news
 
 LOCAL = {"127.0.0.1", "localhost", "::1"}
@@ -62,19 +63,6 @@ def _bad_value(_: Request, e: Exception):
 @app.exception_handler(database.AlreadyRunning)
 def _busy(_: Request, e: Exception):
     return JSONResponse({"detail": str(e)}, 409)
-
-
-def plain(value):
-    """Decimals to text: at least two decimals, at most eight."""
-    if isinstance(value, dict):
-        return {k: plain(v) for k, v in value.items()}
-    if isinstance(value, list):
-        return [plain(v) for v in value]
-    if isinstance(value, Decimal):
-        text = f"{value:.8f}".rstrip("0")
-        whole, _, part = text.partition(".")
-        return f"{whole}.{part.ljust(2, '0')}"
-    return value
 
 
 # --- Status ---
@@ -122,7 +110,7 @@ def quote(symbol: str):
     found = market.fresh_quote(symbol)
     if not found:
         raise database.NotFound(f"No price for {symbol.upper()} yet")
-    return plain(found)
+    return market.plain(found)
 
 
 @app.get("/candles/{symbol}", tags=["markets"])
@@ -151,7 +139,7 @@ def overview(code: Market, top: Annotated[int, Query(ge=1, le=50)] = 5):
 @app.get("/watchlists/{name}", tags=["markets"])
 def watchlist(name: str):
     items = database.rows("SELECT symbol FROM watchlist_items WHERE watchlist = ? ORDER BY symbol", (name,))
-    return {"watchlist": name, "items": [{"symbol": i["symbol"], "quote": plain(market.quote(i["symbol"]))}
+    return {"watchlist": name, "items": [{"symbol": i["symbol"], "quote": market.plain(market.quote(i["symbol"]))}
                                          for i in items]}
 
 
@@ -180,7 +168,7 @@ class NewTransaction(BaseModel):
 @app.get("/portfolio", tags=["portfolio"])
 def get_portfolio():
     market.freshen(portfolio.owned_symbols())
-    return plain(portfolio.summary())
+    return market.plain(portfolio.summary())
 
 
 @app.get("/portfolio/transactions", tags=["portfolio"])
@@ -242,6 +230,57 @@ def forecast(symbol: str):
 @app.get("/forecasts/{symbol}/history", tags=["forecasts"])
 def forecast_history(symbol: str, kind: Literal["live", "backtest"] = "live", limit: Limit = 100):
     return forecasts.history(symbol, kind, limit)
+
+
+# --- Alerts and messages ---
+
+class NewAlert(BaseModel):
+    symbol: str
+    condition: Literal["price_above", "price_below", "rsi_above", "rsi_below", "up_from_buy_price",
+                       "down_from_buy_price"]
+    value: Decimal = Field(gt=0, description="A price, an RSI level, or a percentage from your average buy price")
+
+
+class Sentence(BaseModel):
+    text: str = Field(min_length=3, max_length=300, examples=["Tell me when Reliance goes above 3000"])
+
+
+@app.get("/alerts", tags=["alerts"])
+def list_alerts():
+    return alerts.every()
+
+
+@app.post("/alerts", status_code=201, tags=["alerts"])
+def create_alert(body: NewAlert):
+    return alerts.create(body.symbol, body.condition, body.value)
+
+
+@app.post("/alerts/draft", tags=["alerts"])
+def draft(body: Sentence):
+    """Read a sentence as an alert. Nothing is saved: show it to the user, then POST it to /alerts."""
+    return draft_alert.draft(body.text)
+
+
+@app.patch("/alerts/{alert_id}", tags=["alerts"])
+def pause_alert(alert_id: int, active: bool):
+    return alerts.set_active(alert_id, active)
+
+
+@app.delete("/alerts/{alert_id}", status_code=204, tags=["alerts"])
+def delete_alert(alert_id: int):
+    alerts.delete(alert_id)
+
+
+@app.get("/notifications", tags=["alerts"])
+def notifications(limit: Limit = 50):
+    return notify.latest(limit)
+
+
+@app.get("/briefs/{kind}", tags=["alerts"])
+def brief(kind: Literal["morning", "weekly"]):
+    """What the brief would say right now."""
+    write = briefs.morning if kind == "morning" else briefs.weekly
+    return {"kind": kind, "text": write(datetime.now(briefs.INDIA).date())}
 
 
 # --- Leo and the agents ---

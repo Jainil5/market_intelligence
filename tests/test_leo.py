@@ -3,8 +3,8 @@ import pytest
 
 from engine import portfolio
 from engine.evidence import Evidence, number
+from engine.text import money
 from leo import checks, client, leo
-from leo.agents import money
 from sources import news
 from tests.conftest import day
 

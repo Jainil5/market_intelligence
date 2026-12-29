@@ -50,6 +50,14 @@ CREATE TABLE IF NOT EXISTS predictions (
   base_price REAL NOT NULL, predicted_price REAL NOT NULL, low REAL NOT NULL, high REAL NOT NULL,
   model_version TEXT NOT NULL, created_at TEXT NOT NULL,
   actual_date TEXT, actual_price REAL, checked_at TEXT, UNIQUE (symbol, kind, horizon, as_of));
+CREATE TABLE IF NOT EXISTS alerts (
+  id INTEGER PRIMARY KEY, symbol TEXT NOT NULL REFERENCES instruments(symbol), condition TEXT NOT NULL,
+  value TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1, ready INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL, last_triggered TEXT);
+CREATE TABLE IF NOT EXISTS notifications (
+  id INTEGER PRIMARY KEY, kind TEXT NOT NULL, title TEXT NOT NULL, text TEXT NOT NULL, key TEXT UNIQUE,
+  created_at TEXT NOT NULL, laptop_at TEXT, telegram_at TEXT);
+CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS job_runs (
   id INTEGER PRIMARY KEY, job TEXT NOT NULL, status TEXT NOT NULL, started_at TEXT NOT NULL,
   finished_at TEXT, detail TEXT NOT NULL DEFAULT '');
@@ -148,8 +156,8 @@ class AlreadyRunning(RuntimeError):
 
 
 def start_job(job: str) -> int:
-    # A run this old was killed before it could report back.
-    cutoff = (datetime.now(UTC) - timedelta(hours=2)).isoformat(timespec="seconds")
+    # Jobs take a few minutes. A run this old was killed before it could report back.
+    cutoff = (datetime.now(UTC) - timedelta(minutes=30)).isoformat(timespec="seconds")
     with connect() as db:
         db.execute("UPDATE job_runs SET status='failed', finished_at=?, detail='Stopped before finishing' "
                    "WHERE status='running' AND started_at < ?", (now(), cutoff))

@@ -1,36 +1,11 @@
 """The three agents that gather facts for Leo. They measure and look things up; they never write opinions."""
 
-import re
 from datetime import UTC, date, datetime, timedelta
-from decimal import Decimal
 
 from engine import config, database, forecasts, indicators, market
 from engine.evidence import Evidence
+from engine.text import money, moved
 from sources import news
-
-# Paperwork that companies must file but that does not move a price.
-_ROUTINE = re.compile(
-    r"trading window|newspaper|clipping|share certificate|duplicate certificate|loss of (?:share )?certificate|"
-    r"compliance certificate|regulation 74|esop|esos|employee stock|investor (?:meet|presentation|conference)|"
-    r"analysts?\b.*\bmeet|schedule of|reconciliation of share capital|\biepf\b|kyc", re.I)
-
-
-def moved(pct: float) -> str:
-    """'rose 1.2%', 'fell 0.4%' or 'was flat (0.0%)'."""
-    pct = round(float(pct), 1)
-    return f"rose {pct}%" if pct > 0 else f"fell {-pct}%" if pct < 0 else "was flat (0.0%)"
-
-
-def money(value, currency: str, places: int = 2) -> str:
-    """$1,482,248.15, or ₹14,82,248.15 with Indian commas."""
-    value = Decimal(str(value))
-    sign, number = "-" if value < 0 else "", f"{abs(value):.{places}f}"
-    if currency != "INR":
-        return f"{sign}${Decimal(number):,}"
-    whole, dot, part = number.partition(".")
-    head, tail = whole[:-3], whole[-3:]
-    pairs = re.sub(r"(?<=\d)(?=(?:\d\d)+$)", ",", head)
-    return f"{sign}₹{pairs + ',' if head else ''}{tail}{dot}{part}"
 
 
 def big(value: float, currency: str) -> str:
@@ -151,8 +126,7 @@ class NewsAgent:
         if info["market"] != "CRYPTO" and date.fromisoformat(day).weekday() == 0:
             start -= timedelta(days=2)
         end = datetime.combine(date.fromisoformat(day) + timedelta(days=1), datetime.min.time(), start.tzinfo)
-        items = [n for n in news.latest([info["symbol"]], self._utc(start), self._utc(end), limit=100)
-                 if n["kind"] == "news" or not _ROUTINE.search(n["title"])]
+        items = news.important(news.latest([info["symbol"]], self._utc(start), self._utc(end), limit=100))
         return self._evidence(sorted(items, key=lambda n: n["kind"] != "filing")[:limit], info["symbol"])
 
     def recent(self, symbols: list[str] | None, days: int = 7, limit: int = 6) -> list[Evidence]:

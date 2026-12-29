@@ -1,7 +1,11 @@
 """The `mi` command."""
 
 import argparse
+import getpass
+import json
 import os
+import secrets
+import shlex
 import subprocess
 import sys
 
@@ -21,6 +25,9 @@ def main() -> None:
     refresh.add_argument("symbols", nargs="*", help="default: everything")
     pipeline = commands.add_parser("pipeline", help="run the Spark model job")
     pipeline.add_argument("step", nargs="?", default="all", choices=["all", "check", "train", "predict"])
+    telegram = commands.add_parser("telegram", help="send alerts and briefs to Telegram")
+    telegram.add_argument("switch", choices=["on", "off", "test"])
+    commands.add_parser("connect", help="show how to connect Claude to this system")
     args = parser.parse_args()
 
     if args.demo:
@@ -50,10 +57,52 @@ def main() -> None:
         print(f"Prices refreshed. {new} new headlines and filings.")
         for line in [*notes, *failures]:
             print("  Problem:", line)
+    elif args.command == "telegram":
+        _telegram(args.switch)
+    elif args.command == "connect":
+        _connect()
     elif args.command == "pipeline":
         from pipeline import run
         sys.argv = ["mi pipeline", args.step]
         run.main()
+
+
+def _telegram(switch: str) -> None:
+    from engine import notify
+    if config.is_demo():
+        sys.exit("Telegram is not used in demo mode.")
+    try:
+        if switch == "off":
+            notify.telegram_off()
+            print("Telegram is off and the token is removed.")
+        elif switch == "test":
+            if not (chat := notify.telegram_chat()):
+                sys.exit("Telegram is off. Run: mi telegram on")
+            notify.send_telegram("Test message from Market Intelligence.", chat)
+            print("Sent.")
+        else:
+            code = f"mi-{secrets.token_hex(3)}"
+            print("This sends your alerts and briefs, including your portfolio value, to Telegram's servers.\n"
+                  "1. In Telegram, message @BotFather, send /newbot and copy the token it gives you.\n"
+                  f"2. Open your new bot and send it this code: {code}")
+            token = getpass.getpass("3. Paste the token here (it stays hidden), or press Enter to stop: ").strip()
+            if not token:
+                sys.exit("Stopped. Nothing was changed.")
+            print(f"Connected to {notify.telegram_on(token, code)}. Try it with: mi telegram test")
+    except notify.TelegramError as e:
+        sys.exit(str(e))
+
+
+def _connect() -> None:
+    server = {"command": sys.executable, "args": ["-m", "connector.main"], "env": {"MI_MODE": config.mode()}}
+    if folder := os.environ.get("MI_DATA_DIR"):
+        server["env"]["MI_DATA_DIR"] = os.path.abspath(folder)
+    print("Claude Desktop: Settings > Developer > Edit Config, add this, then restart Claude:\n")
+    print(json.dumps({"mcpServers": {"market-intelligence": server}}, indent=2))
+    print("\nClaude Code: run this\n")
+    print("claude mcp add-json --scope user market-intelligence " + shlex.quote(json.dumps(server)))
+    print("\nYour portfolio is not shared. To let Claude read it too, add \"MI_MCP_PORTFOLIO\": \"1\" to env.\n"
+          "What Claude reads leaves this computer.")
 
 
 if __name__ == "__main__":

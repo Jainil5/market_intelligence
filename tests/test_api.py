@@ -62,3 +62,15 @@ def test_every_page_opens_without_internet(monkeypatch, mode):
     for page in [config.ROOT / "app" / "Home.py", *sorted((config.ROOT / "app" / "pages").glob("*.py"))]:
         ran = AppTest.from_file(str(page), default_timeout=60).run()
         assert not ran.exception, page.name
+
+
+def test_alerts(api):
+    drafted = api.post("/alerts/draft", json={"text": "TCS above 4000"}).json()
+    assert api.get("/alerts").json() == []
+    body = {k: drafted[k] for k in ("symbol", "condition", "value")}
+    made = api.post("/alerts", json=body).json()
+    assert made["text"] == "Tata Consultancy Services Ltd.: price is at or above ₹4,000.00"
+    assert api.patch(f"/alerts/{made['id']}?active=false").json()["active"] is False
+    assert api.delete(f"/alerts/{made['id']}").status_code == 204
+    assert api.delete(f"/alerts/{made['id']}").status_code == 404
+    assert api.get("/briefs/morning").status_code == 200

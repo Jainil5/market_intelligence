@@ -28,12 +28,57 @@ mi app                 # screens
 mi api                 # API; docs at http://127.0.0.1:8000/docs
 mi refresh             # fetch all prices and news now
 mi pipeline            # Spark: check old forecasts, retrain if needed, make new ones
-mi worker              # does the last two for you, every day
+mi worker              # does the last two for you every day, and checks alerts
 ```
 
 `mi --demo` works in front of every command. Demo and real data are kept in separate folders under `data/`.
 
 **Windows:** Spark cannot easily save files on plain Windows. Run `mi pipeline` inside WSL. The rest works normally.
+
+### Connect Claude
+
+Claude can use this system for research on your saved prices, indicators, fundamentals, filings, news and forecasts.
+
+```bash
+mi connect
+```
+
+This prints what to paste into Claude Desktop, or the command to run for Claude Code. Claude starts the connector
+itself, so nothing needs to be left running. It then has these tools, all read-only:
+
+| Tool | What Claude gets |
+|---|---|
+| `search_instruments` | Symbols by name |
+| `get_quote`, `get_price_history` | Latest price; daily, weekly or monthly candles with indicators |
+| `research_stock` | One stock: move, trend, fundamentals, news, forecasts |
+| `why_did_it_move` | The latest move with evidence and a strength label |
+| `get_market`, `scan_market` | A whole market: summary, or every stock in one table |
+| `get_news`, `get_forecast` | Headlines and filings; model estimates with their track record |
+| `get_data_status` | What is saved and how fresh it is |
+| `get_portfolio` | Your holdings. **Off** unless you set `MI_MCP_PORTFOLIO` to `1` |
+
+What Claude reads is sent to Anthropic. That is why the portfolio is off by default. The connector works with Claude
+on this computer (Claude Desktop and Claude Code), not with claude.ai in a browser.
+
+### Alerts and briefs
+
+Create alerts on the Alerts page, by form or by typing "Tell me when Reliance goes above 3000". Then keep this running:
+
+```bash
+mi worker
+```
+
+It checks alerts every minute, and writes a morning brief at 08:00 and a weekly report on Saturday at 09:00 (Indian
+time). Each alert fires once, then waits for the value to move back before it can fire again. Alerts stop while the
+laptop sleeps, and stock prices can be about 15 minutes late.
+
+Messages appear as laptop pop-ups and on the Alerts page. To also get them on Telegram:
+
+```bash
+mi telegram on
+```
+
+This sends your alerts, and your portfolio value in the briefs, to Telegram's servers. `mi telegram off` stops it.
 
 ### Turn on the AI (optional)
 
@@ -69,6 +114,7 @@ Without it, Leo shows the evidence instead of a written answer. Everything else 
 | `pipeline/` | Spark: features, training, forecasting |
 | `leo/` | The agents, prompts and safety checks |
 | `api/`, `app/`, `worker/` | API, screens, background jobs |
+| `connector/` | MCP connector for Claude |
 
 ### The agents
 
@@ -101,6 +147,7 @@ The verdict always compares the model with the simplest guess, "the price will n
 | `MI_DATA_DIR` | `data/` | Where your data is kept |
 | `MI_MODEL` | `nemotron-3.5-bolt:e2b` | Ollama model |
 | `OLLAMA_URL` | `http://127.0.0.1:11434` | Where Ollama runs |
+| `MI_MCP_PORTFOLIO` | off | `1` lets Claude read your portfolio through the connector |
 | `MI_API_KEY` | none | If set, the API needs it in an `X-API-Key` header. Required to serve other computers |
 | `MI_SPARK_MASTER` | `local[*]` | Set to use a Spark cluster |
 | `MI_SPARK_MEMORY` | `2g` | Memory for Spark |
@@ -119,12 +166,12 @@ The verdict always compares the model with the simplest guess, "the price will n
 
 ## Not built yet
 
-- MCP connector, so Claude can use this system for research
-- Alerts, Telegram, morning brief and weekly report
 - Angel One and Zerodha sync, SEC filings, more stocks, comparison charts, XIRR
 - Market Detective, screener, backtesting, chart replay
 
 ## Development
+
+Run `pip install -e .` again after pulling changes that add folders.
 
 ```bash
 pip install -e ".[dev]"
