@@ -58,6 +58,21 @@ or pick it in the app's sidebar and press **Download data**.
 - Downloaded data stays in `data/` on your computer. It is not put in the repo, because it is large, changes daily
   and Yahoo's prices are for personal use.
 
+### Find stocks with the screener
+
+Open **Screener** in the app. Filter Indian or US stocks by company numbers (market value, PE, price to book, profit
+margin, return on equity, growth, debt) and by price (change over a day to a year, distance from the yearly high or
+low, 50-day average, RSI, volume). Start from an example, or add your own filters. You can open a match on the chart
+or save the list as CSV. The API has it at `POST /screener`, and Claude can use it through the connector.
+
+- It searches the stocks you follow, so choose the Nifty 500 to search widely.
+- A stock with a missing number is left out of that filter, and the screen says how many were.
+- Company numbers are from the last yearly report. Some companies, such as Infosys, report in dollars, so their PE is
+  left empty.
+- For a stock that split two to four months ago, market value and PE can be empty, because Yahoo's number of shares
+  cannot be trusted then.
+- It lists what matches your filters. It does not tell you what to buy.
+
 ### Connect Claude
 
 Claude can use this system for research on your saved prices, indicators, fundamentals, filings, news and forecasts.
@@ -75,7 +90,7 @@ itself, so nothing needs to be left running. It then has these tools, all read-o
 | `get_quote`, `get_price_history` | Latest price; daily, weekly or monthly candles with indicators |
 | `research_stock` | One stock: move, trend, fundamentals, news, forecasts |
 | `why_did_it_move` | The latest move with evidence and a strength label |
-| `get_market`, `scan_market` | A whole market: summary, or every stock in one table |
+| `get_market`, `scan_market` | A whole market: summary, or the stock screener |
 | `get_news`, `get_forecast` | Headlines and filings; model estimates with their track record |
 | `get_data_status` | What is saved and how fresh it is |
 | `get_portfolio` | Your holdings. **Off** unless you set `MI_MCP_PORTFOLIO` to `1` |
@@ -212,7 +227,7 @@ The verdict always compares the model with the simplest guess, "the price will n
 ## Not built yet
 
 - Angel One sync, more stocks, comparison charts, XIRR
-- Market Detective, screener, backtesting, chart replay
+- Market Detective, backtesting, chart replay
 
 ## Development
 

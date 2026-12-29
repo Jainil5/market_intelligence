@@ -18,7 +18,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from brokers import csv_import
-from engine import alerts, config, database, download, forecasts, indicators, market, notify, portfolio
+from engine import alerts, config, database, download, forecasts, indicators, market, notify, portfolio, screener
 from leo import briefs, client, draft_alert, leo
 from sources import news
 
@@ -125,6 +125,22 @@ def candles(symbol: str, timeframe: Literal["1d", "1w", "1mo"] = "1d", with_indi
     bars = bars.tail(limit).astype(object)
     return {"symbol": info["symbol"], "currency": info["currency"], "timeframe": timeframe,
             "candles": bars.where(bars.notna(), None).to_dict("records")}
+
+
+class ScreenRequest(BaseModel):
+    market: Literal["IN", "US"] = "IN"
+    filters: dict[str, tuple[float | None, float | None]] = Field(
+        {}, description="Field to [at least, at most]; null means no limit. Fields: " + ", ".join(screener.FIELDS),
+        examples=[{"pe_ratio": [None, 25], "return_on_equity_pct": [15, None]}])
+    sectors: list[str] = []
+    sort_by: str = "market_cap"
+    highest_first: bool = True
+
+
+@app.post("/screener", tags=["markets"])
+def run_screener(body: ScreenRequest):
+    """Stocks that pass every filter. A stock with no number for a filter is left out and counted in no_data."""
+    return screener.screen(body.market, body.filters, body.sectors, body.sort_by, body.highest_first)
 
 
 @app.get("/fundamentals/{symbol}", tags=["markets"])

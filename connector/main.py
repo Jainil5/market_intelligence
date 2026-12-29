@@ -12,9 +12,9 @@ from typing import Annotated, Literal
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
-from pydantic import Field
+from pydantic import BaseModel, Field
 
-from engine import config, database, forecasts, indicators, market, portfolio
+from engine import config, database, forecasts, indicators, market, portfolio, screener
 from engine.evidence import as_dicts, number
 from leo import leo
 from sources import news
@@ -31,8 +31,13 @@ INSTRUCTIONS = """Market data for Indian stocks, US stocks, Bitcoin and Ethereum
 """
 Symbol = Annotated[str, Field(description="Such as RELIANCE, AAPL or BTC", max_length=30)]
 Market = Literal["IN", "US", "CRYPTO"]
-SortBy = Literal["change_1d_pct", "change_1w_pct", "change_1mo_pct", "change_3mo_pct", "change_1y_pct", "rsi_14",
-                 "usual_daily_move_pct", "from_1y_high_pct"]
+SortBy = Literal[tuple(screener.FIELDS)]
+
+
+class Filter(BaseModel):
+    field: SortBy
+    at_least: float | None = None
+    at_most: float | None = None
 
 
 def tool(function):
@@ -98,17 +103,16 @@ def get_market(market_code: Market):
 
 
 @tool
-def scan_market(market_code: Market, sector: str | None = None, sort_by: SortBy = "change_1mo_pct",
-                highest_first: bool = True, limit: Annotated[int, Field(ge=1, le=500)] = 100):
-    """A whole market in one table: close, percent change over 1 day to 1 year, RSI, volatility and distance from the
-    1-year high. Use it to compare, rank or filter. `matching` is how many there are before `limit`."""
-    rows = market.table(market_code)
-    if sector:
-        rows = [r for r in rows if r["sector"].lower() == sector.strip().lower()]
-    known = sorted((r for r in rows if r[sort_by] is not None), key=lambda r: r[sort_by], reverse=highest_first)
-    rows = known + [r for r in rows if r[sort_by] is None]
-    return {"market": market_code, "matching": len(rows), "sectors": sorted({r["sector"] for r in rows}),
-            "instruments": rows[:limit]}
+def scan_market(market_code: Market, filters: list[Filter] | None = None, sector: str | None = None,
+                sort_by: SortBy = "change_1mo_pct", highest_first: bool = True,
+                limit: Annotated[int, Field(ge=1, le=500)] = 50):
+    """Stock screener: rank and filter a whole market by company numbers (PE, growth, debt...) and price behaviour.
+
+    A stock must pass every filter. market_cap is in full rupees or dollars. `matching` counts all matches, before
+    `limit`. `no_data` counts stocks left out because a number is missing: mention it. Matches are not advice."""
+    limits = {f.field: (f.at_least, f.at_most) for f in filters or []}
+    result = screener.screen(market_code, limits, [sector] if sector else None, sort_by, highest_first)
+    return {**result, "stocks": result["stocks"][:limit]}
 
 
 @tool

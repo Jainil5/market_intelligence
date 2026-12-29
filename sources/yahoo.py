@@ -4,8 +4,7 @@ This is an unofficial address meant for personal use. Replace this one file with
 before offering the app to other people.
 """
 
-import math
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from urllib.parse import quote as url_quote
 from zoneinfo import ZoneInfo
@@ -17,7 +16,8 @@ from sources.base import SourceError, get_json
 HOST = "https://query1.finance.yahoo.com"
 NAME = "Yahoo Finance"
 FIELDS = {
-    "annualOrdinarySharesNumber": "shares", "annualOperatingRevenue": "revenue", "annualNetIncome": "net_income",
+    "annualOrdinarySharesNumber": "shares", "quarterlyOrdinarySharesNumber": "shares",
+    "annualOperatingRevenue": "revenue", "annualNetIncome": "net_income",
     "annualTotalDebt": "total_debt", "annualStockholdersEquity": "equity", "annualFreeCashFlow": "free_cash_flow",
 }
 
@@ -69,11 +69,28 @@ def _splits(symbol: str, days: int) -> list[tuple[str, float]]:
             for s in found]
 
 
+def _share_change(splits: list[tuple[str, float]], counted: str, today: str) -> float | None:
+    """What to multiply a number of shares by, for splits after the day it was counted. None if we cannot tell.
+
+    Prices are restated for a split at once. Yahoo restates the old share count too, but months later: splits up to
+    55 days old were not included and those of 127 days or more were, when checked on 12 companies in December 2026.
+    """
+    change = 1.0
+    for day, ratio in splits:
+        age = (date.fromisoformat(today) - date.fromisoformat(day)).days
+        if day <= counted or age >= 120:
+            continue
+        if age > 60:
+            return None
+        change *= ratio
+    return change
+
+
 def fundamentals(symbol: str, currency: str) -> list[tuple[str, str, float]]:
     """(field, period end, value) facts from yearly reports.
 
     Some Indian companies, such as Infosys, are reported in dollars. Those amounts are left out rather than
-    shown with the wrong sign. Share counts are adjusted for later splits, because prices are too.
+    shown with the wrong sign. Only the newest number of shares is kept.
     """
     end = datetime.now(UTC)
     data = get_json(f"{HOST}/ws/fundamentals-timeseries/v1/finance/timeseries/{url_quote(symbol, safe='')}", {
@@ -84,12 +101,15 @@ def fundamentals(symbol: str, currency: str) -> list[tuple[str, str, float]]:
         for series in data["timeseries"]["result"]:
             kind = series["meta"]["type"][0]
             for point in series.get(kind) or []:
-                if point and kind in FIELDS and (kind == "annualOrdinarySharesNumber"
+                if point and kind in FIELDS and (FIELDS[kind] == "shares"
                                                  or point["currencyCode"] == currency):
                     facts.append((FIELDS[kind], point["asOfDate"], float(point["reportedValue"]["raw"])))
-        splits = _splits(symbol, 5 * 365) if any(f[0] == "shares" for f in facts) else []
-        facts = [(field, end, value * math.prod(r for day, r in splits if day > end) if field == "shares" else value)
-                 for field, end, value in facts]
+        counts = sorted((f for f in facts if f[0] == "shares"), key=lambda f: f[1])
+        facts = [f for f in facts if f[0] != "shares"]
+        if counts:
+            _, day, shares = counts[-1]
+            change = _share_change(_splits(symbol, 400), day, end.date().isoformat())
+            facts += [("shares", day, shares * change)] if change else []
     except (LookupError, TypeError, ValueError, ZeroDivisionError) as e:
         raise SourceError(f"{NAME} sent fundamentals for {symbol} in a new format") from e
     if not facts:

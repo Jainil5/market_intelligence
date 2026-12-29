@@ -74,3 +74,9 @@ def test_alerts(api):
     assert api.delete(f"/alerts/{made['id']}").status_code == 204
     assert api.delete(f"/alerts/{made['id']}").status_code == 404
     assert api.get("/briefs/morning").status_code == 200
+
+
+def test_screener(api):
+    got = api.post("/screener", json={"filters": {"rsi_14": [0, 100]}, "sectors": ["Technology"], "market": "US"})
+    assert got.status_code == 200 and got.json()["matching"] == len(got.json()["stocks"])
+    assert api.post("/screener", json={"filters": {"nope": [0, 1]}}).status_code == 422

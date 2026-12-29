@@ -68,6 +68,6 @@ def test_over_a_real_connection(tmp_path):
     assert got["get_quote"]["status"] == "demo"
     assert len(got["get_price_history"]["candles"]) == 5
     assert {e["kind"] for e in got["research_stock"]["evidence"]} >= {"price", "indicator", "fundamental", "news"}
-    assert all(r["sector"] == "Technology" for r in got["scan_market"]["instruments"])
+    assert all(r["sector"] == "Technology" for r in got["scan_market"]["stocks"])
     assert got["get_portfolio"]["total"]["value"]
     assert database.rows("SELECT * FROM candles") == []  # it used its own demo folder

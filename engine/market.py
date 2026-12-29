@@ -46,6 +46,11 @@ def save_candles(symbol: str, candles: pd.DataFrame, source: str) -> int:
     values = [(symbol, r.date, r.open, r.high, r.low, r.close, 0 if pd.isna(r.volume) else r.volume, source)
               for r in good.itertuples()]
     with database.connect() as db:
+        old = db.execute("SELECT date, close FROM candles WHERE symbol = ? ORDER BY date DESC LIMIT 1",
+                         (symbol,)).fetchone()
+        now = dict(zip(good["date"], good["close"], strict=True)).get(old["date"]) if old else None
+        if now and not 0.9 < now / old["close"] < 1.1:  # a split: the saved number of shares is wrong now
+            db.execute("DELETE FROM fundamentals WHERE symbol = ?", (symbol,))
         db.execute("DELETE FROM candles WHERE symbol = ? AND date >= ?", (symbol, good["date"].min()))
         db.executemany("INSERT OR REPLACE INTO candles VALUES (?,?,?,?,?,?,?,?)", values)
     return len(values)
@@ -211,7 +216,9 @@ def fundamentals(symbol: str) -> dict:
 
 
 def save_fundamentals(symbol: str, facts: list[tuple[str, str, float]], source: str) -> None:
+    """Replace everything known about a company, so a number the source no longer gives does not linger."""
     with database.connect() as db:
+        db.execute("DELETE FROM fundamentals WHERE symbol = ?", (symbol,))
         db.executemany("INSERT OR REPLACE INTO fundamentals VALUES (?,?,?,?,?,?)",
                        [(symbol, field, end, value, source, database.now()) for field, end, value in facts])
 
@@ -279,7 +286,7 @@ def table(market: str) -> list[dict]:
     since = (date.today() - timedelta(days=420)).isoformat()
     with database.connect() as db:
         data = pd.read_sql_query(
-            "SELECT c.symbol, i.name, i.sector, i.currency, c.date, c.high, c.close FROM candles c "
+            "SELECT c.symbol, i.name, i.sector, i.currency, c.date, c.high, c.low, c.close, c.volume FROM candles c "
             "JOIN tracked i USING (symbol) WHERE i.market = ? AND c.date >= ? ORDER BY c.symbol, c.date",
             db, params=(market, since))
     found = []
@@ -296,9 +303,13 @@ def table(market: str) -> list[dict]:
                 before = older.iloc[-1] if len(older) else None
             row[f"change_{label}_pct"] = None if before is None else round((last["close"] / before - 1) * 100, 2)
         rsi, daily = indicators.rsi(close).iloc[-1], close.pct_change().tail(20).std() * 100
-        high = bars.loc[bars["date"] > (day - timedelta(days=365)).isoformat(), "high"].max()
+        year = bars[bars["date"] > (day - timedelta(days=365)).isoformat()]
+        average, usual_volume = close.tail(50).mean(), bars["volume"].iloc[-21:-1].mean()
         row |= {"rsi_14": None if pd.isna(rsi) else round(float(rsi), 1),
                 "usual_daily_move_pct": None if pd.isna(daily) else round(float(daily), 2),
-                "from_1y_high_pct": round((last["close"] / high - 1) * 100, 2)}
+                "from_1y_high_pct": round((last["close"] / year["high"].max() - 1) * 100, 2),
+                "from_1y_low_pct": round((last["close"] / year["low"].min() - 1) * 100, 2),
+                "from_50d_average_pct": round((last["close"] / average - 1) * 100, 2) if len(close) >= 50 else None,
+                "volume_vs_usual": round(last["volume"] / usual_volume, 2) if usual_volume > 0 else None}
         found.append(row)
     return sorted(found, key=lambda r: -(r["change_1mo_pct"] if r["change_1mo_pct"] is not None else -1e9))

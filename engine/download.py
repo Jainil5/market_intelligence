@@ -11,6 +11,7 @@ from sources.base import SourceError
 Progress = Callable[[str, int, int], None]  # what is being fetched, how many are done, how many in total
 WORKERS = 3  # requests still start 0.3 seconds apart, however many wait for an answer
 GIVE_UP_AFTER = 10
+FACTS_VERSION = "2"
 FACTS_KEEP = timedelta(days=30)  # yearly reports change once a year
 
 
@@ -58,6 +59,10 @@ def facts(progress: Progress | None = None) -> list[str]:
     """Company fundamentals, for those not fetched in the past month."""
     if config.is_demo():
         return []
+    if not database.rows("SELECT 1 FROM settings WHERE key = 'facts_version' AND value = ?", (FACTS_VERSION,)):
+        with database.connect() as db:  # saved by a version that could get the number of shares wrong
+            db.execute("DELETE FROM fundamentals")
+            db.execute("INSERT OR REPLACE INTO settings VALUES ('facts_version', ?)", (FACTS_VERSION,))
     stocks = {r["symbol"]: r for r in database.rows(
         """SELECT * FROM tracked t WHERE market != 'CRYPTO' AND sector != 'Index' AND NOT EXISTS
              (SELECT 1 FROM fundamentals WHERE symbol = t.symbol AND fetched_at >= ?) ORDER BY symbol""",

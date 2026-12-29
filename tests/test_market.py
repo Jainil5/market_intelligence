@@ -92,8 +92,8 @@ def test_yahoo_formats(monkeypatch):
         "a": {"date": 1730087100, "numerator": 2.0, "denominator": 1.0},  # October 2024
         "b": {"date": 1600000000, "numerator": 5.0, "denominator": 1.0}}}
     monkeypatch.setattr(yahoo, "get_json", lambda url, _: facts if "timeseries" in url else chart)
-    assert yahoo.fundamentals("X", "USD") == [("net_income", "2024-03-31", 5.0), ("shares", "2024-03-31", 20.0)]
-    assert yahoo.fundamentals("X", "INR") == [("shares", "2024-03-31", 20.0)]
+    assert yahoo.fundamentals("X", "USD") == [("net_income", "2024-03-31", 5.0), ("shares", "2024-03-31", 10.0)]
+    assert yahoo.fundamentals("X", "INR") == [("shares", "2024-03-31", 10.0)]
     monkeypatch.setattr(yahoo, "get_json", lambda *_: {"chart": {"result": None}})
     with pytest.raises(base.SourceError):
         yahoo.history("X", 5)
