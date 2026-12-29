@@ -7,7 +7,7 @@ from streamlit.testing.v1 import AppTest
 from engine import cli, compare, config, database, jobs, portfolio
 from tests.conftest import day
 
-PAGES = config.ROOT / "app" / "pages"
+PAGES = config.ROOT / "app" / "screens"
 TABS = [("portfolio.py", "portfolio-tab", t) for t in
         ("Holdings", "Against the Nifty 50", "Dividends", "Trades", "Add or import")] + [
        ("stock.py", "stock-tab", t) for t in ("Chart", "Why it moved", "Company", "Dividends", "News", "Forecast")]
@@ -30,7 +30,7 @@ def test_every_tab_with_demo_data(monkeypatch, page, key, tab):
 
 def test_every_file_is_in_the_menu():
     menu = (config.ROOT / "app" / "Home.py").read_text()
-    assert all(f"pages/{p.name}" in menu for p in PAGES.glob("*.py"))
+    assert all(f"screens/{p.name}" in menu for p in PAGES.glob("*.py"))
     assert 'url_path="Portfolio"' in menu  # Zerodha returns here
 
 
@@ -100,3 +100,8 @@ def test_a_forecast_job_that_dies_is_reported(monkeypatch):
                         lambda *_, **__: subprocess.CompletedProcess([sys.executable], 1, "", "Java not found"))
     jobs.start_forecasts()
     assert (jobs.recent()[0]["status"], jobs.recent()[0]["detail"]) == ("failed", "Java not found")
+
+
+def test_no_folder_that_streamlit_takes_over():
+    """With app/pages, the first visit after a start says "Page not found" on every tab but Today."""
+    assert not (config.ROOT / "app" / "pages").exists()

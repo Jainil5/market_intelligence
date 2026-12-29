@@ -58,7 +58,7 @@ if not result["stocks"]:
 columns = [*chosen, *(c for c in ALWAYS if c not in chosen)]
 frame = pd.DataFrame(result["stocks"])[["symbol", "name", "sector", "close", *columns]]
 frame[columns] = frame[columns].astype(float)
-frame["market_cap"] = frame["market_cap"] / scale
+frame["market_cap"] = (frame["market_cap"] / scale).round(0 if code == "IN" else 1)  # crore, or billions
 places = {"%": "%.1f%%", "x": "%.2f", "": "%.1f", "money": "localized"}
 shown = {c: st.column_config.NumberColumn(label(c) if FIELDS[c].unit == "money" else FIELDS[c].label,
                                           help=FIELDS[c].help, format=places[FIELDS[c].unit]) for c in columns}

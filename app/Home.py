@@ -1,4 +1,7 @@
-"""Starts the app and holds its tabs. Each tab is one file in app/pages."""
+"""Starts the app and holds its tabs. Each tab is one file in app/screens.
+
+The folder must not be called "pages": Streamlit then takes it over until the app has been opened once, and answers
+"Page not found" to anyone who starts on another tab."""
 
 import streamlit as st
 
@@ -9,15 +12,15 @@ if config.is_demo():
     st.caption("Demo mode: every price, headline and holding here is made up.")
 
 st.navigation([
-    st.Page("pages/today.py", title="Today", icon=":material/today:", default=True),
+    st.Page("screens/today.py", title="Today", icon=":material/today:", default=True),
     # Zerodha sends the user back to /Portfolio after a login, so this address must not change.
-    st.Page("pages/portfolio.py", title="Portfolio", icon=":material/account_balance_wallet:", url_path="Portfolio"),
-    st.Page("pages/stock.py", title="Stock", icon=":material/candlestick_chart:", url_path="stock"),
-    st.Page("pages/compare_page.py", title="Compare", icon=":material/ssid_chart:", url_path="compare"),
-    st.Page("pages/screener_page.py", title="Screener", icon=":material/filter_alt:", url_path="screener"),
-    st.Page("pages/news_page.py", title="News", icon=":material/newspaper:", url_path="news"),
-    st.Page("pages/ask_leo.py", title="Ask Leo", icon=":material/forum:", url_path="leo"),
-    st.Page("pages/forecasts_page.py", title="Forecasts", icon=":material/query_stats:", url_path="forecasts"),
-    st.Page("pages/alerts_page.py", title="Alerts", icon=":material/notifications:", url_path="alerts"),
-    st.Page("pages/data.py", title="Data", icon=":material/database:", url_path="data"),
+    st.Page("screens/portfolio.py", title="Portfolio", icon=":material/account_balance_wallet:", url_path="Portfolio"),
+    st.Page("screens/stock.py", title="Stock", icon=":material/candlestick_chart:", url_path="stock"),
+    st.Page("screens/compare_page.py", title="Compare", icon=":material/ssid_chart:", url_path="compare"),
+    st.Page("screens/screener_page.py", title="Screener", icon=":material/filter_alt:", url_path="screener"),
+    st.Page("screens/news_page.py", title="News", icon=":material/newspaper:", url_path="news"),
+    st.Page("screens/ask_leo.py", title="Ask Leo", icon=":material/forum:", url_path="leo"),
+    st.Page("screens/forecasts_page.py", title="Forecasts", icon=":material/query_stats:", url_path="forecasts"),
+    st.Page("screens/alerts_page.py", title="Alerts", icon=":material/notifications:", url_path="alerts"),
+    st.Page("screens/data.py", title="Data", icon=":material/database:", url_path="data"),
 ], position="top").run()

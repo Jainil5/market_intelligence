@@ -37,7 +37,7 @@ include = ["api*", "app*", "brokers*", "connector*", "demo*", "engine*", "leo*",
 
 [tool.setuptools.package-data]
 sources = ["*.csv"]
-app = ["static/*", "pages/*.py"]
+app = ["static/*", "screens/*.py"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

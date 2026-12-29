@@ -59,7 +59,7 @@ def test_watchlist(api):
 def test_every_page_opens_without_internet(monkeypatch, mode):
     from streamlit.testing.v1 import AppTest
     monkeypatch.setenv("MI_MODE", mode)
-    for page in [config.ROOT / "app" / "Home.py", *sorted((config.ROOT / "app" / "pages").glob("*.py"))]:
+    for page in [config.ROOT / "app" / "Home.py", *sorted((config.ROOT / "app" / "screens").glob("*.py"))]:
         ran = AppTest.from_file(str(page), default_timeout=60).run()
         assert not ran.exception, page.name
 

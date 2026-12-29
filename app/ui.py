@@ -56,7 +56,7 @@ def download_all() -> None:
 
 def open_stock(symbol: str) -> None:
     st.session_state["symbol"] = symbol
-    st.switch_page("pages/stock.py")
+    st.switch_page("screens/stock.py")
 
 
 def signed(value, currency: str = "INR", places: int = 2) -> str:

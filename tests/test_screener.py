@@ -8,7 +8,7 @@ from engine import database, download, market, screener
 from sources import yahoo
 from tests.conftest import day
 
-PAGE = Path(__file__).parent.parent / "app" / "pages" / "screener_page.py"
+PAGE = Path(__file__).parent.parent / "app" / "screens" / "screener_page.py"
 END = f"{date.today().year - 1}-03-31"
 BEFORE = f"{date.today().year - 2}-03-31"
 

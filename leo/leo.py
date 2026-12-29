@@ -159,7 +159,7 @@ def my_dividends() -> dict:
 
 # --- Chat ---
 
-_MINE = re.compile(r"\b(?:my|portfolio|holdings?|i own|do i have|did i|have i|i got)\b", re.I)
+_MINE = re.compile(r"\b(?:my|portfolio|holdings?|i own|did i|have i|i got|am i|do i|i beat|i made)\b", re.I)
 _RETURN = re.compile(r"\b(?:returns?|xirr|cagr|beat\w*|against|versus|vs|compared?|outperform\w*)\b", re.I)
 _MARKET = {"IN": r"\b(?:india\w*|nifty|sensex|nse|bse)\b", "US": r"\b(?:us|usa|america\w*|wall street|s&p|nasdaq)\b",
            "CRYPTO": r"\bcrypto\w*\b"}

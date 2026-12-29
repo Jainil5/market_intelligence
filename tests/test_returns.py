@@ -14,7 +14,7 @@ from tests.conftest import day
 
 HEAD = "symbol,isin,trade_date,exchange,segment,series,trade_type,auction,quantity,price,trade_id,order_id," \
        "order_execution_time\n"
-PAGE = Path(__file__).parent.parent / "app" / "pages" / "portfolio.py"
+PAGE = Path(__file__).parent.parent / "app" / "screens" / "portfolio.py"
 
 
 def trade(symbol, kind, quantity, price, ago, number, isin="", segment="EQ"):
@@ -302,6 +302,7 @@ def test_screen_and_leo(give_prices):
     assert shown["Your return a year"] == "+22.5%" and shown["Nifty 50 a year, same money"] == "+4.9%"
     assert shown["Your profit"] == "+₹500" and shown["Nifty 50 profit, same money"] == "+₹100"
     answer = leo.ask("How do my returns compare with the Nifty?")
+    assert leo.ask("Am I beating the Nifty?")["evidence"] == answer["evidence"]
     assert any("₹500" in e["text"] and "₹100" in e["text"] for e in answer["evidence"])
 
 
