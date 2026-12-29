@@ -1,6 +1,5 @@
 from datetime import date, timedelta
 
-import pandas as pd
 import streamlit as st
 
 from app import ui
@@ -24,8 +23,8 @@ def money_line() -> None:
     word = "more" if r["ahead_by"] >= 0 else "less"
     made = "made" if r["gain"] >= 0 else "lost"
     inr = lambda amount: ui.text(ui.money(abs(amount), "INR", 0))  # noqa: E731
-    st.header(f"Your trades have {made} {inr(r['gain'])} since {r['since']}, {inr(r['ahead_by'])} {word} than the "
-              "Nifty 50 would have")
+    st.header(f"Your trades have {made} {inr(r['gain'])} since {ui.day(r['since'])}, {inr(r['ahead_by'])} {word} than "
+              "the Nifty 50 would have")
     past = returns.history()
     if len(past["days"]) > 1:
         colors = ui.PALETTE[ui.theme()]
@@ -36,7 +35,7 @@ def money_line() -> None:
             {"name": "Money put in", "color": "#8a93a8", "points": line("put_in"), "dashed": True}], unit="₹")
         begins = past["days"][0]["date"]
         st.caption("Money you took out and dividends stay in the lines."
-                   + (f" The chart begins on {begins}, because saved prices go back five years."
+                   + (f" The chart begins on {ui.day(begins)}, because saved prices go back five years."
                       if begins > (date.fromisoformat(r["since"]) + timedelta(days=10)).isoformat() else "")
                    + (f" Not in the chart, because prices are missing: {', '.join(past['not_shown'])}."
                       if past["not_shown"] else ""))
@@ -59,43 +58,59 @@ if not have_prices or not portfolio.transactions():
                 "2. Open the **Portfolio** tab and add what you own, or import your Zerodha tradebook.\n"
                 "3. Open **Ask Leo** and ask why something moved.")
 
-st.subheader("Markets")
-for column, symbol in zip(st.columns(4), ("NIFTY50", "SP500", "BTC", "ETH"), strict=True):
-    info, quote = database.instrument(symbol), market.quote(symbol)
-    if not quote:
-        column.metric(info["name"], "No price yet")
-        continue
-    points = info["sector"] == "Index"
-    column.metric(info["name"], f"{quote['price']:,.2f}" if points else ui.money(quote["price"], info["currency"]),
-                  ui.pct(quote["change_pct"]))
-    column.caption(f"{quote['status'].capitalize()}, {ui.when(quote)}")
 
-moves, watch = st.columns([3, 2], gap="large")
+
+def prices(symbols: list[str], key: str) -> None:
+    rows, units, quotes = [], [], {s: market.quote(s) for s in symbols}
+    for symbol, quote in quotes.items():
+        info = database.instrument(symbol)
+        rows.append({"Name": info["name"], "Price": quote and quote["price"], "Change": quote and quote["change_pct"],
+                     "3 months": ui.trend(symbol)})
+        units.append("points" if info["sector"] == "Index" else info["currency"])
+    ui.table(rows, {"Price": "money", "Change": "change", "3 months": "trend"}, currency=units,
+             symbols=symbols, key=key)
+    if found := [q for q in quotes.values() if q]:
+        st.caption(f"Newest price: {ui.when(max(found, key=lambda q: q['time']))}. Click a row to open it.")
+
+
+left, right = st.columns(2, gap="large")
+with left:
+    st.subheader("What you own")
+    mine = [h for h in summary["holdings"] if h["quantity"]] if portfolio.transactions() else []
+    if mine:
+        mine.sort(key=lambda h: -(h["value_inr"] or 0))
+        ui.table([{"Name": h["name"], "Value": h["value"], "Latest session": h["today_change"],
+                   "Paper profit": h["paper_profit"]} for h in mine],
+                 {"Value": "money0", "Latest session": "gain0", "Paper profit": "gain0"},
+                 currency=[h["currency"] for h in mine], symbols=[h["symbol"] for h in mine], key="today-owned")
+    else:
+        st.write("Nothing yet. Add it on the Portfolio tab.")
+with right:
+    st.subheader("Markets")
+    prices(["NIFTY50", "SP500", "BTC", "ETH"], "today-markets")
+
+moves, watch = st.columns(2, gap="large")
 with moves:
     st.subheader("Biggest moves")
-    for tab, code in zip(st.tabs([config.MARKETS["IN"], config.MARKETS["US"]]), ("IN", "US"), strict=True):
-        view = market.overview(code)
-        if not view["count"]:
-            tab.write("No prices saved yet. Open the Data tab and press “Download data”.")
-            continue
-        tab.caption(f"End of day {view['date']}: {view['advancers']} rose, {view['decliners']} fell")
-        for column, key, label in zip(tab.columns(2), ("gainers", "losers"), ("Gains", "Falls"), strict=True):
-            rows = pd.DataFrame(view[key], columns=["name", "close", "change_pct"])
-            rows["change_pct"] = rows["change_pct"].map(ui.pct)
-            column.dataframe(rows, hide_index=True, column_config={
-                "name": st.column_config.TextColumn(label, width=170),
-                "close": st.column_config.NumberColumn("Close", format="%.2f"), "change_pct": "Change"})
+    where = st.segmented_control("Market", ["IN", "US"], default="IN", required=True, format_func=config.MARKETS.get,
+                                 label_visibility="collapsed")
+    view = market.overview(where)
+    rows = [*view["gainers"], *view["losers"][::-1]] if view["count"] else []
+    if not view["count"]:
+        st.write("No prices saved yet. Open the Data tab and press “Download data”.")
+    elif not rows:
+        st.write(f"No price changed on {ui.day(view['date'])}.")
+    else:
+        ui.table([{"Name": r["name"], "Close": r["close"], "Change": r["change_pct"]} for r in rows],
+                 {"Close": "money", "Change": "change"}, currency="INR" if where == "IN" else "USD",
+                 symbols=[r["symbol"] for r in rows], key=f"today-moves-{where}")
+        st.caption(f"{ui.day(view['date'])}: {view['advancers']} rose, {view['decliners']} fell.")
 with watch:
     st.subheader("Watchlist")
-    if not watched:
+    if watched:
+        prices(watched, "today-watched")
+    else:
         st.write("Nothing yet. Open a stock and press “Watch”.")
-    for symbol in watched:
-        info, quote = database.instrument(symbol), market.quote(symbol)
-        name, price = st.columns([3, 2], vertical_alignment="center")
-        if name.button(info["name"], key=f"open-{symbol}", type="tertiary"):
-            ui.open_stock(symbol)
-        price.markdown(f"{ui.text(ui.money(quote['price'], info['currency']))} ({ui.text(ui.pct(quote['change_pct']))})"
-                       if quote else "No price yet")
 
 st.subheader("Latest news")
 if latest := news.latest(limit=6):

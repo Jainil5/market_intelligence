@@ -21,7 +21,7 @@ dependencies = [
   "pyarrow>=18",
   "pyspark>=4.0,<5",
   "python-multipart>=0.0.18",
-  "streamlit>=1.46",
+  "streamlit>=1.69,<2",
   "tzdata",
   "uvicorn>=0.30",
 ]

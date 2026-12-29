@@ -3,11 +3,16 @@
 The folder must not be called "pages": Streamlit then takes it over until the app has been opened once, and answers
 "Page not found" to anyone who starts on another tab."""
 
+from pathlib import Path
+
 import streamlit as st
 
 from engine import config
 
-st.set_page_config(page_title="Market Intelligence", page_icon="📈", layout="wide")
+STATIC = Path(__file__).parent / "static"
+
+st.set_page_config(page_title="Market Intelligence", page_icon=str(STATIC / "icon.png"), layout="wide")
+st.logo(STATIC / "logo.svg", size="large")
 if config.is_demo():
     st.caption("Demo mode: every price, headline and holding here is made up.")
 

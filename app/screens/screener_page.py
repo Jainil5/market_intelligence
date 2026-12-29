@@ -59,18 +59,17 @@ columns = [*chosen, *(c for c in ALWAYS if c not in chosen)]
 frame = pd.DataFrame(result["stocks"])[["symbol", "name", "sector", "close", *columns]]
 frame[columns] = frame[columns].astype(float)
 frame["market_cap"] = (frame["market_cap"] / scale).round(0 if code == "IN" else 1)  # crore, or billions
-places = {"%": "%.1f%%", "x": "%.2f", "": "%.1f", "money": "localized"}
-shown = {c: st.column_config.NumberColumn(label(c) if FIELDS[c].unit == "money" else FIELDS[c].label,
-                                          help=FIELDS[c].help, format=places[FIELDS[c].unit]) for c in columns}
-shown |= {"symbol": "Symbol", "name": "Name", "sector": "Sector",
-          "close": st.column_config.NumberColumn("Close", format="%.2f")}
-picked = st.dataframe(frame, hide_index=True, on_select="rerun", selection_mode="single-row", key="matches",
-                      column_config=shown)
-rows = [r for r in picked.selection.rows if r < len(frame)]
-chart, save, _ = st.columns([1, 1, 3])
-if chart.button("Open stock", disabled=not rows, help="Tick a row first"):
-    ui.open_stock(frame.iloc[rows[0]]["symbol"])
-save.download_button("Save as CSV", frame.to_csv(index=False).encode("utf-8-sig"), f"screener-{code}.csv", "text/csv")
+heads = {c: label(c) if FIELDS[c].unit == "money" else FIELDS[c].label for c in columns}
+kinds = {c: "money0" if FIELDS[c].unit == "money" else "change" if c.startswith("change_") else
+         "percent" if FIELDS[c].unit == "%" else "number" for c in columns}
+rows = [{"Symbol": r["symbol"], "Name": r["name"], "Close": r["close"],
+         **{heads[c]: None if pd.isna(r[c]) else round(r[c], 2) for c in columns}, "Sector": r["sector"]}
+        for r in frame.to_dict("records")]
+ui.table(rows, {"Close": "money", **{heads[c]: kinds[c] for c in columns}}, currency="INR" if code == "IN" else "USD",
+         symbols=list(frame["symbol"]), key="matches",
+         column_config={heads[c]: st.column_config.Column(help=FIELDS[c].help) for c in columns})
+st.download_button("Save as CSV", frame.to_csv(index=False).encode("utf-8-sig"), f"screener-{code}.csv", "text/csv")
 newest = max(r["date"] for r in result["stocks"])
-st.caption(f"Closing prices up to {newest}. Company numbers are from each company's last yearly report. "
-           "Yahoo Finance is an unofficial source, so check a number before relying on it.")
+st.caption(f"Click a row to open the stock. Closing prices up to {ui.day(newest)}. Company numbers are from each "
+           "company's last yearly report. Yahoo Finance is an unofficial source, so check a number before "
+           "relying on it.")

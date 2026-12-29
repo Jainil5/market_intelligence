@@ -31,7 +31,7 @@ with prices:
                    "You can stop and carry on later.")
     st.dataframe(pd.DataFrame([{
         "Market": config.MARKETS[r["market"]], "Followed": r["n"], "With prices": r["priced"],
-        "Prices up to": r["newest"] or "–"} for r in database.rows(
+        "Prices up to": ui.day(r["newest"]) if r["newest"] else "–"} for r in database.rows(
             """SELECT market, COUNT(*) AS n, COUNT(newest) AS priced, MAX(newest) AS newest FROM (SELECT market,
                (SELECT MAX(date) FROM candles c WHERE c.symbol = t.symbol) AS newest FROM tracked t)
                GROUP BY market ORDER BY market DESC""")]), hide_index=True)
@@ -60,7 +60,7 @@ if running.open:
         names = {"prices": "Prices and company reports", "news": "News", "pipeline": "Forecasts"}
         if ran := jobs.recent():
             st.dataframe(pd.DataFrame([{
-                "Job": names.get(j["job"], j["job"]), "Started": j["started_at"][:16].replace("T", " ") + " UTC",
+                "Job": names.get(j["job"], j["job"]), "Started": ui.moment(j["started_at"]),
                 "Result": j["status"], "Notes": j["detail"]} for j in ran]), hide_index=True)
         else:
             st.write("Nothing has run yet.")

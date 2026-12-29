@@ -30,14 +30,15 @@ for s in chosen:
 st.session_state["compare-colors"] = kept
 colors = ui.PALETTE[ui.theme()]
 ui.line_chart([{"name": line["symbol"], "color": colors[kept[line["symbol"]]],
-                "points": [(p["date"], p["change_pct"]) for p in line["points"]]} for line in found["lines"]], unit="%")
-st.caption(f"Change since {found['since']}, the first day all of them have a price. Each is in its own currency, and "
-           "dividends are not included.")
-st.dataframe(pd.DataFrame([{
+                "points": [(p["date"], p["change_pct"]) for p in line["points"]]} for line in found["lines"]],
+              unit="%", ranges=False)
+st.caption(f"Change since {ui.day(found['since'])}, the first day all of them have a price. Each is in its own "
+           "currency, and dividends are not included.")
+ui.table([{
     "Name": r["name"], "Change": r["change_pct"], "Biggest fall from a high": r["biggest_fall_pct"],
-    "Usual daily move": r["usual_daily_move_pct"]} for r in found["rows"]]), hide_index=True, column_config={
-        c: st.column_config.NumberColumn(format="%.1f%%")
-        for c in ("Change", "Biggest fall from a high", "Usual daily move")})
+    "Usual daily move": r["usual_daily_move_pct"]} for r in found["rows"]],
+    {"Change": "change", "Biggest fall from a high": "percent", "Usual daily move": "percent"},
+    symbols=[r["symbol"] for r in found["rows"]], key="compare-rows")
 if len(found["together"]) > 1:
     st.subheader("Do they move together?")
     st.dataframe(pd.DataFrame(found["together"]).rename_axis("Symbol"),

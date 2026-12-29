@@ -1,9 +1,11 @@
 import subprocess
 import sys
+from decimal import Decimal
 
 import pytest
 from streamlit.testing.v1 import AppTest
 
+from app import ui
 from engine import cli, compare, config, database, jobs, portfolio
 from tests.conftest import day
 
@@ -42,7 +44,8 @@ def test_watch_a_stock_and_see_it_today(give_prices):
     next(b for b in screen.button if b.label == "Watch").click().run()
     assert not screen.exception and any(b.label == "Stop watching" for b in screen.button)
     today = AppTest.from_file(str(PAGES / "today.py"), default_timeout=60).run()
-    assert not today.exception and "Tata Consultancy Services Ltd." in [b.label for b in today.button]
+    assert not today.exception and any(
+        "Tata Consultancy Services Ltd." in list(d.value.get("Name", [])) for d in today.dataframe)
 
 
 def test_today_starts_with_the_answer(give_prices):
@@ -52,6 +55,34 @@ def test_today_starts_with_the_answer(give_prices):
     screen = AppTest.from_file(str(PAGES / "today.py"), default_timeout=60).run()
     assert not screen.exception
     assert screen.header[0].value.replace("\\", "").startswith("Your trades have made ₹500 since")
+
+
+def test_tables_keep_numbers_and_write_them_the_indian_way(monkeypatch):
+    shown = {}
+    monkeypatch.setattr(ui, "theme", lambda: "light")
+    monkeypatch.setattr(ui.st, "dataframe", lambda style, **more: shown.update(style=style, more=more))
+    ui.table([{"Name": "A", "Value": Decimal(1234567), "Change": -0.001}, {"Name": "B", "Value": 2000, "Change": 2.0},
+              {"Name": "C", "Value": None, "Change": None}],
+             {"Value": "money0", "Change": "change"}, currency=["INR", "USD", "INR"])
+    html = shown["style"].to_html()
+    assert all(words in html for words in ("₹12,34,567", "$2,000", "0.00%", "+2.00%"))
+    assert shown["style"].data["Value"].dtype == float and shown["more"]["placeholder"] == "–"
+
+
+def test_a_time_is_shown_in_india():
+    assert ui.moment("2024-01-05T19:00:00+00:00") == "6 Jan 2024, 12:30 am" and ui.day("2024-01-05") == "5 Jan 2024"
+
+
+def test_delete_a_trade_from_the_table(monkeypatch):
+    kept = portfolio.add(symbol="TCS", type="buy", quantity=10, price=100, date="2024-01-01")
+    gone = portfolio.add(symbol="ITC", type="buy", quantity=5, price=50, date="2024-02-01")
+    monkeypatch.setattr(ui, "table", lambda rows, *_, **more: 0 if more.get("pick") else None)  # newest is ticked
+    screen = AppTest.from_file(str(PAGES / "portfolio.py"), default_timeout=60)
+    screen.session_state["portfolio-tab"] = "Trades"
+    screen.run()
+    next(b for b in screen.button if b.label == "Delete").click().run()
+    assert not screen.exception and kept != gone
+    assert [t["symbol"] for t in portfolio.transactions()] == ["TCS"]
 
 
 def test_compare(give_prices):

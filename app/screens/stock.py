@@ -2,12 +2,12 @@ import pandas as pd
 import streamlit as st
 
 from app import ui
-from engine import database, forecasts, indicators, market, portfolio, screener
+from engine import config, database, forecasts, indicators, market, portfolio, screener
 from engine.text import money
 from leo import leo
 from sources import news
 
-ui.page("Stock")
+ui.page(None)
 pick, star = st.columns([5, 1], vertical_alignment="bottom")
 with pick:
     info = ui.pick_symbol("RELIANCE")
@@ -27,16 +27,23 @@ if not quote or bars.empty:
 
 held = next((p for p in portfolio.positions() if p["symbol"] == symbol and p["quantity"]), None)
 year = bars.tail(365 if info["market"] == "CRYPTO" else 250)
-a, b, c, d = st.columns(4)
-a.metric(info["name"], ui.money(quote["price"], currency), ui.pct(quote["change_pct"]))
-b.metric("Lowest in a year", ui.money(year["low"].min(), currency))
-c.metric("Highest in a year", ui.money(year["high"].max(), currency))
+unit = "points" if info["sector"] == "Index" else currency
+st.title(info["name"])
+now, span = st.columns([1, 2], gap="large", vertical_alignment="center")
+now.metric("Price", ui.money(quote["price"], unit), ui.pct(quote["change_pct"]), label_visibility="collapsed")
+low, high = float(year["low"].min()), float(year["high"].max())
+with span:
+    ui.track(low, high, float(quote["price"]),
+             (f"Year's low {ui.money(low, unit)}", f"Year's high {ui.money(high, unit)}"), "",
+             yours=float(held["average_price"]) if held else None,
+             yours_word=f"You paid {ui.money(held['average_price'], currency)} on average" if held else "")
+about = (f"{config.MARKETS[info['market']]}, {info['sector']}. {quote['status'].capitalize()} price, "
+         f"{ui.when(quote)}, from {quote['source']}.")
 if held:
-    d.metric("You own", f"{held['quantity'].normalize():f}", help=f"Average buy price "
-             f"{ui.money(held['average_price'], currency)}")
-else:
-    d.metric("You own", "0")
-st.caption(f"{quote['status'].capitalize()}, {ui.when(quote)}, from {quote['source']}")
+    worth = held["quantity"] * quote["price"]
+    about = (f"You own {held['quantity'].normalize():f}, worth {ui.money(worth, currency, 0)}, "
+             f"{ui.signed(worth - held['cost'], currency, 0)} on what you paid. {about}")
+st.caption(ui.text(about))
 
 
 def chart() -> None:
@@ -53,16 +60,15 @@ def chart() -> None:
 
 
 def explain() -> None:
-    st.write("Leo reads the price, filings and news saved for this, and shows the evidence for what it says.")
-    actions = [("Why did it move?", leo.why_moved), ("Explain the chart", leo.explain_chart),
-               ("Full walk-through", leo.analyse)]
-    for column, (label, action) in zip(st.columns(3), actions, strict=True):
-        if column.button(label, width="stretch"):
-            with st.spinner("Leo is reading the evidence…"):
-                st.session_state["answer"] = (symbol, label, action(symbol))
-    if (saved := st.session_state.get("answer")) and saved[0] == symbol:
-        st.subheader(saved[1])
-        ui.show_answer(saved[2])
+    actions = {"Why did it move?": leo.why_moved, "Explain the chart": leo.explain_chart,
+               "Full walk-through": leo.analyse}
+    label = st.segmented_control("Ask Leo", list(actions), default="Why did it move?", required=True,
+                                 label_visibility="collapsed")
+    wanted = (symbol, label, quote["time"][:13])  # asked again when the price is an hour newer
+    if (saved := st.session_state.get("answer")) is None or saved[0] != wanted:
+        with st.spinner("Leo is reading the evidence…"):
+            saved = st.session_state["answer"] = (wanted, actions[label](symbol))
+    ui.show_answer(saved[1])
 
 
 def company() -> None:
@@ -84,7 +90,8 @@ def company() -> None:
             text = ("–" if value is None else f"{money(value / scale, currency, 0)} {word}" if field.unit == "money"
                     else f"{value:.1f}%" if field.unit == "%" else f"{value:.1f}")
             column.metric(field.label, text, help=field.help)
-    st.caption(f"Sector: {info['sector']}. Last yearly report: {numbers['report'] or 'not available'}. “–” means we do "
+    st.caption(f"Sector: {info['sector']}. Last yearly report: "
+               f"{ui.day(numbers['report']) if numbers['report'] else 'not available'}. “–” means we do "
                "not have the number, or it means nothing here, such as a PE for a loss.")
     facts = database.rows("SELECT field, period_end, value FROM fundamentals WHERE symbol = ? ORDER BY period_end",
                           (symbol,))
@@ -112,11 +119,17 @@ def dividends() -> None:
     paid = market.dividends(symbol)
     if not paid:
         known = database.rows("SELECT since FROM actions_checked WHERE symbol = ?", (symbol,))
-        st.write(f"No dividends since {known[0]['since']}." if known else "Dividends could not be looked up. "
+        st.write(f"No dividends since {ui.day(known[0]['since'])}." if known else "Dividends could not be looked up. "
                  "Try again later.")
         return
-    st.dataframe(pd.DataFrame([{"Ex-dividend date": p["date"], "Paid on one share": ui.money(p["amount"], currency)}
-                               for p in paid]), hide_index=True, width=420)
+    chart_side, list_side = st.columns([3, 2], gap="large")
+    years = pd.DataFrame(paid).assign(year=lambda f: f["date"].str[:4]).groupby("year")["amount"].sum()
+    with chart_side:
+        st.markdown(f"**Paid on one share, by year** ({'₹' if currency == 'INR' else ui.text('$')})")
+        ui.bar_chart([{"Year": y, "Paid": v} for y, v in years.items()], "Year", "Paid", number=",.2~f")
+    with list_side:
+        ui.table([{"Ex-dividend date": p["date"], "Paid on one share": p["amount"]} for p in paid],
+                 {"Ex-dividend date": "date", "Paid on one share": "money"}, currency=currency)
     st.caption("Whoever held a share before the ex-dividend date gets the dividend. Before tax, and not adjusted for "
                "later splits.")
 
@@ -126,18 +139,20 @@ def forecast() -> None:
     if not estimates:
         st.write("No forecast yet. Make some on the Forecasts tab.")
         return
-    for column, f in zip(st.columns(len(estimates)), estimates, strict=True):
+    for column, f in zip(st.columns(len(estimates), gap="large"), estimates, strict=True):
         days = f["horizon_days"]
-        column.metric(f"{days} trading day{'s' if days > 1 else ''} after {f['as_of']}",
-                      ui.money(f["predicted_price"], currency), ui.pct(f["change_pct"]))
-        column.caption(f"Likely range {ui.text(ui.money(f['low'], currency))} to "
-                       f"{ui.text(ui.money(f['high'], currency))}. Reliability so far: {f['reliability'].lower()}.")
+        with column:
+            st.markdown(f"**{days} trading day{'s' if days > 1 else ''} after {ui.day(f['as_of'])}**")
+            ui.track(f["low"], f["high"], f["predicted_price"],
+                     (ui.money(f["low"], currency), ui.money(f["high"], currency)),
+                     f"{ui.money(f['predicted_price'], currency)} ({ui.pct(f['change_pct'])})")
+            st.caption(f"The line is the likely range. Reliability so far: {f['reliability'].lower()}.")
     st.warning(forecasts.WARNING)
 
 
 def stories() -> None:
     if items := news.latest([symbol], limit=20):
-        ui.show_news(items)
+        ui.show_news(items, by_day=True)
     else:
         st.write("No saved news mentions this.")
 

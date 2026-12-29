@@ -26,7 +26,7 @@ items = [n for n in news.latest(symbols, limit=1000)
 if items:
     if len(items) > 50:
         st.caption(f"The newest 50 of {len(items)}.")
-    ui.show_news(items[:50])
+    ui.show_news(items[:50], by_day=True)
 elif not database.rows("SELECT 1 FROM news_items LIMIT 1"):
     st.write("No news saved yet. Open the Data tab and press “Download data”.")
 else:

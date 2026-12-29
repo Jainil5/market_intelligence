@@ -1,4 +1,5 @@
 from datetime import date
+from decimal import Decimal
 
 import pandas as pd
 import streamlit as st
@@ -111,8 +112,9 @@ def against_nifty() -> None:
         gain.metric("Your profit", ui.signed(r["gain"], places=0))
         ahead.metric("Nifty 50 profit, same money", ui.signed(r["nifty_gain"], places=0))
         word = "more" if r["ahead_by"] >= 0 else "less"
-        st.markdown(f"Since {r['since']}, you made **{ui.text(ui.money(abs(r['ahead_by']), 'INR', 0))} {word}** than "
-                    "if you had put the same money into the Nifty 50 on the same days, and taken it out when you sold.")
+        ahead_by = ui.text(ui.money(abs(r["ahead_by"]), "INR", 0))
+        st.markdown(f"Since {ui.day(r['since'])}, you made **{ahead_by} {word}** than if you had put the same money "
+                    "into the Nifty 50 on the same days, and taken it out when you sold.")
         if r["too_short"]:
             st.caption(returns.TOO_SHORT)
         elif r["yearly_pct"] is None or r["nifty_yearly_pct"] is None:
@@ -125,15 +127,14 @@ def against_nifty() -> None:
                            {"name": "Same money in the Nifty 50", "color": colors[ui.NIFTY],
                             "points": profit("nifty")}], unit="₹")
         st.markdown("**By stock**")
-        st.dataframe(pd.DataFrame([{
+        ui.table([{
             "Name": s["name"], "Held": "Yes" if s["held"] else "Sold", "First bought": s["since"],
-            "Bought for": round(s["put_in"]), "Profit": round(s["gain"]), "Dividends in it": round(s["dividends"]),
-            "Nifty 50, same money": round(s["nifty_gain"]), "Difference": round(s["ahead_by"]),
-            "A year": s["yearly_pct"], "Nifty 50 a year": s["nifty_yearly_pct"]} for s in r["stocks"]]),
-            hide_index=True, column_config={
-                **{c: st.column_config.NumberColumn(c + " (₹)", format="localized", step=1)
-                   for c in ("Bought for", "Profit", "Dividends in it", "Nifty 50, same money", "Difference")},
-                **{c: st.column_config.NumberColumn(format="%.1f%%") for c in ("A year", "Nifty 50 a year")}})
+            "Bought for": s["put_in"], "Profit": s["gain"], "Dividends in it": s["dividends"],
+            "Nifty 50, same money": s["nifty_gain"], "Difference": s["ahead_by"],
+            "A year": s["yearly_pct"], "Nifty 50 a year": s["nifty_yearly_pct"]} for s in r["stocks"]],
+            {"First bought": "date", "Bought for": "money0", "Profit": "gain0", "Dividends in it": "money0",
+             "Nifty 50, same money": "gain0", "Difference": "gain0", "A year": "change", "Nifty 50 a year": "change"},
+            symbols=[s["symbol"] for s in r["stocks"]], key="nifty-stocks")
         if r["unknown_dividends"]:
             st.warning(f"Dividends could not be looked up for {', '.join(r['unknown_dividends'])}, so your return may "
                        "be too low. Try again later.")
@@ -158,10 +159,11 @@ def dividends() -> None:
         st.markdown("**By year** (₹)")
         ui.bar_chart([{"Year": year, "Dividends, ₹": amount} for year, amount in d["by_year"].items()],
                      "Year", "Dividends, ₹", color=ui.PALETTE[ui.theme()][ui.YOURS])
-        st.dataframe(pd.DataFrame([{
-            "Ex-dividend date": p["date"], "Name": p["name"], "Your units": f"{p['units'].normalize():f}",
-            "Paid on one": ui.money(p["per_share"], p["currency"]), "You got": ui.money(p["amount"], "INR")}
-            for p in d["payments"]]), hide_index=True)
+        ui.table([{
+            "Ex-dividend date": p["date"], "Name": p["name"], "Your units": p["units"],
+            "Paid on one": ui.money(p["per_share"], p["currency"]), "You got": p["amount"]} for p in d["payments"]],
+            {"Ex-dividend date": "date", "Your units": "number", "You got": "money"},
+            column_config={"Paid on one": st.column_config.TextColumn(alignment="right")})
         st.caption("Worked out from your trades and Yahoo's list, before tax. The money usually arrives a few weeks "
                    "after the ex-dividend date. Check your bank statement for the exact amount.")
     elif d["left_out"]:
@@ -183,7 +185,7 @@ def taxes() -> None:
                         "your statement is smaller. After a bonus, it is the same.")
             for q in found["questions"]:
                 words, bonus, split = st.columns([4, 1, 1], vertical_alignment="center")
-                words.markdown(ui.text(f"{q['name']}, {q['date']}: each share became {q['new_for_each_old']}"))
+                words.markdown(ui.text(f"{q['name']}, {ui.day(q['date'])}: each share became {q['new_for_each_old']}"))
                 for column, kind in ((bonus, "bonus"), (split, "split")):
                     if column.button(kind.capitalize(), key=f"tax-{q['symbol']}-{q['date']}-{kind}", width="stretch"):
                         tax.answer(q["symbol"], q["date"], kind)
@@ -224,12 +226,12 @@ def taxes() -> None:
             for r in y["by_rate"]) + ". Surcharge and cess come on top.")
     if y["sales"]:
         st.markdown("**Every sale**, with the oldest shares counted as sold first")
-        st.dataframe(pd.DataFrame([{
-            "Kind": tax.KINDS[s["kind"]], "Name": s["name"], "Units": f"{s['units'].normalize():f}",
-            "Bought": s["bought"], "Sold": s["sold"], "Days held": s["days"], "Cost": round(s["cost"]),
-            "Received": round(s["received"]), "Gain": round(s["gain"]), "Remark": s["remark"]} for s in y["sales"]]),
-            hide_index=True, column_config={c: st.column_config.NumberColumn(c + " (₹)", format="localized", step=1)
-                                            for c in ("Cost", "Received", "Gain")})
+        ui.table([{
+            "Kind": tax.KINDS[s["kind"]], "Name": s["name"], "Units": s["units"], "Bought": s["bought"],
+            "Sold": s["sold"], "Days held": s["days"], "Cost": s["cost"], "Received": s["received"], "Gain": s["gain"],
+            "Remark": s["remark"]} for s in y["sales"]],
+            {"Units": "number", "Bought": "date", "Sold": "date", "Cost": "money0", "Received": "money0",
+             "Gain": "gain0"})
     elif not y["waiting"]:
         st.write("You sold no Indian shares in this year.")
     settled = [(symbol, day, kind) for (symbol, day), kind in sorted(tax.answers().items())]
@@ -238,7 +240,7 @@ def taxes() -> None:
             for symbol, day, kind in settled:
                 words, change = st.columns([5, 1], vertical_alignment="center")
                 other = "split" if kind == "bonus" else "bonus"
-                words.markdown(ui.text(f"{symbol}, {day}: {kind}"))
+                words.markdown(ui.text(f"{symbol}, {ui.day(day)}: {kind}"))
                 if change.button(f"It was a {other}", key=f"tax-change-{symbol}-{day}"):
                     try:
                         tax.answer(symbol, day, other)
@@ -249,7 +251,7 @@ def taxes() -> None:
     left_out(found["left_out"])
     with st.expander("How this is worked out"):
         st.markdown("\n".join(f"- {n}" for n in found["notes"]))
-        st.markdown(f"Rules checked on {found['rules_checked']}: "
+        st.markdown(f"Rules checked on {ui.day(found['rules_checked'])}: "
                     + ", ".join(f"[{title}]({link})" for title, link in found["sources"].items()) + ".")
     st.caption("A summary to check against your broker's tax report. It is not a tax return, and it does not work out "
                "the tax you owe.")
@@ -337,42 +339,63 @@ def holdings() -> None:
         st.warning(f"{m['symbol']}: {m['reason']}")
 
     open_holdings = [h for h in summary["holdings"] if h["quantity"]]
-    cash = lambda h, key, show=ui.money: "–" if h[key] is None else show(h[key], h["currency"])  # noqa: E731
-    st.dataframe(pd.DataFrame([{
-        "Name": h["name"], "Quantity": f"{h['quantity'].normalize():f}", "Average price": cash(h, "average_price"),
-        "Price": cash(h, "price"), "Value": cash(h, "value"), "Latest session": cash(h, "today_change", ui.signed),
-        "Paper profit": cash(h, "paper_profit", ui.signed), "%": ui.pct(h["paper_profit_pct"]),
-        "Booked profit": cash(h, "booked_profit", ui.signed),
-        "Price is": f"{h['price_status']}, {h['price_time'][:16].replace('T', ' ')}" if h["price"] else "missing",
-    } for h in open_holdings]), hide_index=True)
-    rate = summary["usd_inr"]
-    st.caption(" ".join(summary["notes"]))
-    if rate:
-        st.caption(f"1 USD = ₹{rate['rate']} on {rate['date']} ({rate['source']}).")
+    open_holdings.sort(key=lambda h: -(h["value_inr"] or 0))
+    priced = [h for h in open_holdings if h["price"]]
+    status = {f"{h['price_status']}, {ui.when({'time': h['price_time']})}" for h in priced}
+    if open_holdings:
+        ui.table([{
+            "Name": h["name"], "Quantity": h["quantity"], "Average price": h["average_price"], "Price": h["price"],
+            "3 months": ui.trend(h["symbol"]), "Value": h["value"], "Latest session": h["today_change"],
+            "Paper profit": h["paper_profit"], "Paper profit, %": h["paper_profit_pct"],
+            "Booked profit": h["booked_profit"],
+            **({"Price is": f"{h['price_status']}, {ui.when({'time': h['price_time']})}" if h["price"] else "missing"}
+               if len(status) > 1 or len(priced) < len(open_holdings) else {}),
+        } for h in open_holdings],
+            {"Quantity": "number", "Average price": "money", "Price": "money", "3 months": "trend", "Value": "money0",
+             "Latest session": "gain0", "Paper profit": "gain0", "Paper profit, %": "change",
+             "Booked profit": "gain0"}, currency=[h["currency"] for h in open_holdings],
+            symbols=[h["symbol"] for h in open_holdings], key="holdings")
+        st.caption("Click a row to open the stock."
+                   + (f" Prices: {status.pop()}." if len(status) == 1 and len(priced) == len(open_holdings) else ""))
 
-    for column, (label, split) in zip(st.columns(3), summary["split_pct"].items(), strict=True):
+    parts = {label: split for label, split in summary["split_pct"].items() if len(split) > 1}  # 100% says nothing
+    for column, (label, split) in zip(st.columns(3), parts.items(), strict=False):
         column.markdown(f"**By {label}**")
         for name, share in split.items():
             column.progress(min(float(share) / 100, 1.0), text=f"{config.MARKETS.get(name, name)}: {share:.1f}%")
+    rate = summary["usd_inr"]
+    st.caption(" ".join(summary["notes"])
+               + (f" 1 USD = ₹{rate['rate']} on {ui.day(rate['date'])} ({rate['source']})." if rate else ""))
 
 
 def trades() -> None:
     history = portfolio.transactions()[::-1]
-    if len(history) > 100:
-        only = st.selectbox("Show", ["The newest 100", *sorted({t["symbol"] for t in history})])
-        history = history[:100] if only == "The newest 100" else [t for t in history if t["symbol"] == only]
-    for t in history:
-        text, button = st.columns([6, 1])
-        text.markdown(ui.text(f"{t['date']} · {t['type']} {t['quantity']} {t['symbol']} at {t['price']} · "
-                              f"{t['account']}" + (" (date loaded, not bought)" if t["source"] == "zerodha" else "")
-                              + (f" · {t['note']}" if t["note"] else "")))
-        if button.button("Delete", key=f"delete-{t['id']}"):
-            try:
-                portfolio.delete(t["id"])
-            except ValueError as e:
-                st.error(f"Cannot delete this. {e}")
-            else:
-                st.rerun()
+    only = st.selectbox("Stock", ["All", *sorted({t["symbol"] for t in history})], width=320)
+    history = [t for t in history if only in ("All", t["symbol"])]
+    names = {t["symbol"]: database.instrument(t["symbol"]) for t in history}
+    traded = lambda t: t["type"] in ("buy", "sell")  # noqa: E731
+    row = ui.table([{
+        "Date": t["date"], "Type": t["type"].capitalize(), "Name": names[t["symbol"]]["name"],
+        "Quantity": t["quantity"], "Price": t["price"] if traded(t) else None,
+        "Amount": Decimal(str(t["quantity"])) * Decimal(str(t["price"])) if traded(t) else None,
+        "Account": t["account"] + (" (date loaded, not bought)" if t["source"] == "zerodha" else ""),
+        "Note": t["note"] or ""} for t in history],
+        {"Date": "date", "Quantity": "number", "Price": "money", "Amount": "money0"},
+        currency=[names[t["symbol"]]["currency"] for t in history], pick=True, key=f"trades-{only}-{len(history)}")
+    if row is None:
+        st.caption("Tick a row to delete it.")
+        return
+    t = history[row]
+    words, button = st.columns([5, 1], vertical_alignment="center")
+    words.markdown(ui.text(f"Delete this trade? {ui.day(t['date'])}: {t['type']} {t['quantity']} {t['symbol']}"))
+    if button.button("Delete", key="delete-trade", width="stretch"):
+        try:
+            portfolio.delete(t["id"])
+        except ValueError as e:
+            st.error(f"Cannot delete this. {e}")
+        else:
+            st.session_state["portfolio_message"] = "Deleted."
+            st.rerun()
 
 
 finish_login()

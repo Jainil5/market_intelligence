@@ -14,6 +14,8 @@ def money(value, currency: str, places: int = 2) -> str:
     """$1,482,248.15, or ₹14,82,248.15 with Indian commas."""
     value = Decimal(str(value))
     sign, number = "-" if value < 0 else "", f"{abs(value):.{places}f}"
+    if currency == "points":  # an index
+        return f"{sign}{Decimal(number):,}"
     if currency != "INR":
         return f"{sign}${Decimal(number):,}"
     whole, dot, part = number.partition(".")
