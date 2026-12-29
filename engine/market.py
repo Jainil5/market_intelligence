@@ -18,6 +18,7 @@ log = logging.getLogger(__name__)
 ZONES = {"IN": ZoneInfo("Asia/Kolkata"), "US": ZoneInfo("America/New_York"), "CRYPTO": UTC}
 # When a day's candle is final, with a margin for late prints. Crypto days end at midnight UTC.
 FINAL_AFTER = {"IN": time(16, 0), "US": time(16, 30)}
+CLOSES = {"IN": time(15, 30), "US": time(16, 0)}
 LIVE_FOR = timedelta(minutes=2)
 HISTORY_DAYS = 5 * 365
 _last_try: dict[str, float] = {}

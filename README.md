@@ -148,6 +148,7 @@ The verdict always compares the model with the simplest guess, "the price will n
 | `MI_MODEL` | `nemotron-3.5-bolt:e2b` | Ollama model |
 | `OLLAMA_URL` | `http://127.0.0.1:11434` | Where Ollama runs |
 | `MI_MCP_PORTFOLIO` | off | `1` lets Claude read your portfolio through the connector |
+| `MI_SEC_CONTACT` | none | Your name and email, sent only to SEC with each request |
 | `MI_API_KEY` | none | If set, the API needs it in an `X-API-Key` header. Required to serve other computers |
 | `MI_SPARK_MASTER` | `local[*]` | Set to use a Spark cluster |
 | `MI_SPARK_MEMORY` | `2g` | Memory for Spark |
@@ -159,14 +160,18 @@ The verdict always compares the model with the simplest guess, "the price will n
 - 1 USDT is treated as 1 USD for Binance prices.
 - Yahoo Finance is an unofficial source for personal use. Replace `sources/yahoo.py` with a licensed one before
   offering this to other people. Check BSE's terms too.
-- News comes from BSE filings, Economic Times, Mint and CoinDesk. There is no news source for US stocks yet, so
-  "Why did it move?" will usually answer "No clear reason found" for them.
-- Routine paperwork, such as trading-window notices, is saved but never counted as a reason for a move.
+- Filings come from BSE (India) and SEC EDGAR (US). News comes from Economic Times, Mint, the Wall Street Journal,
+  Yahoo Finance and CoinDesk.
+- Some items are never counted as a reason for a move: routine paperwork such as trading-window notices, opinion
+  pieces such as "Should you buy…?", and filings made after trading closed that day. SEC insider-trade forms are not
+  saved at all.
+- SEC asks programs to say who runs them. Set `MI_SEC_CONTACT` to your name and email if you like. It is sent only to
+  SEC, and nothing is sent if you leave it empty.
 - Get legal advice on SEBI rules before a public launch, especially about showing price forecasts.
 
 ## Not built yet
 
-- Angel One and Zerodha sync, SEC filings, more stocks, comparison charts, XIRR
+- Angel One and Zerodha sync, more stocks, comparison charts, XIRR
 - Market Detective, screener, backtesting, chart replay
 
 ## Development

@@ -126,7 +126,12 @@ class NewsAgent:
         if info["market"] != "CRYPTO" and date.fromisoformat(day).weekday() == 0:
             start -= timedelta(days=2)
         end = datetime.combine(date.fromisoformat(day) + timedelta(days=1), datetime.min.time(), start.tzinfo)
-        items = news.important(news.latest([info["symbol"]], self._utc(start), self._utc(end), limit=100))
+        items = news.important(news.latest([info["symbol"]], self._utc(start), self._utc(end), limit=200))
+        # Companies often file after trading ends. That can move tomorrow's price, not today's. Headlines from
+        # the evening stay, because they often report on the day.
+        if close := market.CLOSES.get(info["market"]):
+            bell = self._utc(datetime.combine(date.fromisoformat(day), close, start.tzinfo))
+            items = [n for n in items if n["kind"] == "news" or n["published_at"] <= bell]
         return self._evidence(sorted(items, key=lambda n: n["kind"] != "filing")[:limit], info["symbol"])
 
     def recent(self, symbols: list[str] | None, days: int = 7, limit: int = 6) -> list[Evidence]:

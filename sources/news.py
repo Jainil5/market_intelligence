@@ -1,11 +1,12 @@
-"""News and company filings from public RSS feeds, matched to the stocks they mention.
+"""News and company filings, matched to the stocks they mention.
 
 Only the headline, its time and a link are saved. Never the article.
 """
 
 import calendar
 import re
-from dataclasses import dataclass
+from collections.abc import Callable
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from functools import lru_cache
 from urllib.parse import urlsplit
@@ -14,7 +15,8 @@ from zoneinfo import ZoneInfo
 import feedparser
 
 from engine import config, database
-from sources.base import SourceError, get
+from sources import sec_edgar
+from sources.base import Item, SourceError, get
 
 INDIA = ZoneInfo("Asia/Kolkata")
 # BSE's separate results and board-meeting feeds carry no publication time, so they cannot be evidence.
@@ -24,8 +26,10 @@ FEEDS = [  # name, kind, address
     ("BSE notices", "filing", "https://www.bseindia.com/data/xml/notices.xml"),
     ("Economic Times Markets", "news", "https://economictimes.indiatimes.com/markets/rssfeeds/1977021501.cms"),
     ("Mint Markets", "news", "https://www.livemint.com/rss/markets"),
+    ("Wall Street Journal Markets", "news", "https://feeds.content.dowjones.io/public/rss/RSSMarketsMain"),
     ("CoinDesk", "news", "https://www.coindesk.com/arc/outboundfeeds/rss/"),
 ]
+YAHOO_NEWS = "https://feeds.finance.yahoo.com/rss/2.0/headline"  # one feed per US stock
 
 # Short names that headlines use. A name can also be listed as "not this stock" (None).
 ALIASES = {
@@ -34,22 +38,15 @@ ALIASES = {
     "SBI Card": None, "SBI Cards": None, "SBI Mutual Fund": None, "Airtel": "BHARTIARTL", "Kotak": "KOTAKBANK",
     "Maruti": "MARUTI", "Zomato": "ETERNAL", "IndiGo": "INDIGO", "Dr Reddy's": "DRREDDY", "Jio Financial": "JIOFIN",
     "Google": "GOOGL", "Alphabet": "GOOGL", "Amazon": "AMZN", "Facebook": "META", "JPMorgan": "JPM",
-    "Disney": "DIS", "Coca-Cola": "KO", "Ether": "ETH", "Nifty": "NIFTY50", "Nifty 50": "NIFTY50",
+    "Disney": "DIS", "Coca-Cola": "KO", "Coca-Cola Consolidated": None, "Coca-Cola HBC": None,
+    "Nvidia": "NVDA", "Meta": "META", "UnitedHealth": "UNH", "Exxon": "XOM", "ExxonMobil": "XOM",
+    "Lilly": "LLY", "P&G": "PG", "Ether": "ETH", "Nifty": "NIFTY50", "Nifty 50": "NIFTY50",
     "Nifty Bank": None, "Nifty IT": None, "Bank Nifty": None, "S&P 500": "SP500", "Trent Boult": None,
 }
 # Symbols or names that are ordinary words, or far more often mean something else.
 NOT_ALONE = {"BSE", "IDEA", "COST", "MA", "V", "HD", "PG", "BEL", "HAL", "DIS", "Eternal", "Trent", "Titan", "Visa"}
-_SUFFIX = re.compile(r"[,.]?\s+(Ltd|Limited|Inc|Incorporated|Corporation|Company|Co|& Co|Index|\.com Inc)\.?$")
-
-
-@dataclass(frozen=True)
-class Item:
-    source: str
-    kind: str
-    title: str
-    url: str
-    published_at: str
-    about: str = ""  # the part that names the company, if that is not the whole title
+_SUFFIX = re.compile(
+    r"[,.]?\s+(Ltd|Limited|Inc|Incorporated|Corporation|and Company|Company|& Co|Co|Index|\.com Inc)\.?$")
 
 
 def _short(name: str) -> str:
@@ -118,19 +115,52 @@ def save(items: list[Item]) -> int:
     """Save new items. BSE publishes thousands of filings a day, so only those for listed instruments are kept."""
     new = 0
     listed = _listed()
-    matched = [(item, match(item.about or item.title, listed)) for item in items]
-    # BSE's "Procter & Gamble Hygiene" is not the US company.
+    matched = [(item, set(item.symbols) or match(item.about or item.title, listed)) for item in items]
+    # BSE's "Procter & Gamble Hygiene" is not the US company, so its filings only match Indian stocks.
     indian = {r["symbol"] for r in database.rows("SELECT symbol FROM instruments WHERE market = 'IN'")}
-    matched = [(item, symbols if item.kind == "news" else symbols & indian) for item, symbols in matched]
+    matched = [(item, symbols if item.kind == "news" or item.symbols else symbols & indian)
+               for item, symbols in matched]
     matched = [(item, symbols) for item, symbols in matched if symbols or item.kind == "news"]
     with database.connect() as db:
         for item, symbols in matched:
             cursor = db.execute("INSERT OR IGNORE INTO news_items (source,kind,title,url,published_at) "
                                 "VALUES (?,?,?,?,?)", (item.source, item.kind, item.title, item.url, item.published_at))
-            if cursor.rowcount:
-                new += 1
-                db.executemany("INSERT INTO news_links VALUES (?,?)", [(cursor.lastrowid, s) for s in symbols])
+            new += cursor.rowcount
+            # The same story can arrive in several stocks' feeds, so links are added even if it is saved already.
+            db.executemany("INSERT OR IGNORE INTO news_links SELECT id, ? FROM news_items WHERE url = ?",
+                           [(s, item.url) for s in symbols])
     return new
+
+
+def _stock_news(symbol: str, name: str, ticker: str) -> list[Item]:
+    """Yahoo's headlines for one US stock, without the many that never mention the company."""
+    body = get(YAHOO_NEWS, {"s": ticker, "region": "US", "lang": "en-US"}).content
+    # In a stock's own feed even a short name such as Visa is safe to trust.
+    own = [re.escape(n) for n in (symbol, _short(name)) if len(n) > 1]
+    names_it = re.compile(rf"(?<![\w&])(?:{'|'.join(own)})(?![\w&])")
+    listed, found = _listed(), []
+    for item in parse("Yahoo Finance", "news", body):
+        about = match(item.title, listed) | ({symbol} if names_it.search(item.title) else set())
+        if symbol in about:
+            found.append(replace(item, symbols=tuple(sorted(about))))
+    return found
+
+
+def _per_stock(source: str, read: Callable[[str, str, str], list[Item]],
+               stocks: list[dict]) -> tuple[int, list[str]]:
+    """Read one source stock by stock. Two failures in a row mean the source is down, so stop asking it."""
+    new, failures, in_a_row = 0, [], 0
+    for s in stocks:
+        try:
+            new += save(read(s["symbol"], s["name"], s["yahoo"]))
+            in_a_row = 0
+        except SourceError as e:
+            failures.append(f"{source}, {s['symbol']}: {e}")
+            in_a_row += 1
+            if in_a_row == 2:
+                failures.append(f"{source}: skipped the rest for now")
+                break
+    return new, failures
 
 
 def refresh() -> tuple[int, list[str]]:
@@ -147,6 +177,11 @@ def refresh() -> tuple[int, list[str]]:
         if not items:
             failures.append(f"{source}: no readable items, the feed may have changed")
         new += save(items)
+    us = database.rows("SELECT * FROM instruments WHERE market = 'US' AND sector != 'Index' ORDER BY symbol")
+    for source, read in ((sec_edgar.NAME, sec_edgar.filings), ("Yahoo Finance news", _stock_news)):
+        more, problems = _per_stock(source, read, us)
+        new += more
+        failures += problems
     return new, failures
 
 
@@ -167,8 +202,17 @@ def latest(symbols: list[str] | None = None, since: str | None = None, until: st
 ROUTINE = re.compile(
     r"trading window|newspaper|clipping|share certificate|duplicate certificate|loss of (?:share )?certificate|"
     r"compliance certificate|regulation 74|esop|esos|employee stock|investor (?:meet|presentation|conference)|"
-    r"analysts?\b.*\bmeet|schedule of|reconciliation of share capital|\biepf\b|kyc", re.I)
+    r"analysts?\b.*\bmeet|schedule of|reconciliation of share capital|\biepf\b|kyc|"
+    r"\(8-K(?:/A)?\): shareholder vote results$", re.I)
+# Opinion pieces that name a company but report nothing that happened.
+OPINION = re.compile(
+    r"stocks? to (?:buy|own|hold|watch|avoid)|\b(?:buy|sell),? (?:or|now)\b|should (?:you|i|investors)|better buy|"
+    r"price prediction|if you(?:'d| had)? invested|\bis .* a (?:good |great |better )?(?:buy|sell)\b|where will .* be|"
+    r"\bin \d+ years|millionaire|\bvs\.?\s|could (?:soar|double|triple)|reasons? (?:to|why)|top (?:stock )?picks?|"
+    r"^\$[\d,]+ in\b|\$[\d,]+ (?:between|became|turned)\b|^opinion\b|time to (?:buy|sell)|how i'd|\?['’\"]?$|"
+    r"\bmy \w+ stock|warren buffett|jim cramer", re.I)
 
 
 def important(items: list[dict]) -> list[dict]:
-    return [n for n in items if n["kind"] == "news" or not ROUTINE.search(n["title"])]
+    """Leaves out routine paperwork and opinion pieces: neither can be the reason for a move."""
+    return [n for n in items if not (OPINION if n["kind"] == "news" else ROUTINE).search(n["title"])]
