@@ -80,3 +80,14 @@ def test_screener(api):
     got = api.post("/screener", json={"filters": {"rsi_14": [0, 100]}, "sectors": ["Technology"], "market": "US"})
     assert got.status_code == 200 and got.json()["matching"] == len(got.json()["stocks"])
     assert api.post("/screener", json={"filters": {"nope": [0, 1]}}).status_code == 422
+
+
+def test_returns_and_tradebook(api, monkeypatch):
+    monkeypatch.setattr("sources.yahoo.splits", lambda *_: [])
+    assert api.get("/portfolio/returns").json()["stocks"] == []
+    head = "symbol,isin,trade_date,exchange,segment,trade_type,quantity,price,trade_id\n"
+    file = {"files": ("t.csv", head + "ITC,INE154A01025,2024-03-05,NSE,EQ,buy,5,400,1\n", "text/csv")}
+    assert api.post("/portfolio/tradebook", files=file).json()["saved"] is False
+    assert not [t for t in api.get("/portfolio/transactions").json() if t["symbol"] == "ITC"]
+    api.post("/portfolio/tradebook", files=file, data={"dry_run": "false"})
+    assert [t for t in api.get("/portfolio/transactions").json() if t["symbol"] == "ITC"]

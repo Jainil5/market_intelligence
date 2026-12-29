@@ -170,12 +170,16 @@ def compare(holdings: dict[str, dict]) -> list[dict]:
     for t in portfolio.transactions():
         if t["source"] != SOURCE:
             history.setdefault((t["symbol"], t["account"]), []).append(t)
+    traded = {}  # what the imported tradebook adds up to
     for (symbol, account), trades in history.items():
-        if portfolio.replay(trades)[0]:
+        if lots := portfolio.replay(trades)[0]:
             elsewhere.setdefault(symbol, []).append(account)
+            if account == "Zerodha":
+                traded[symbol] = sum(lot.quantity for lot in lots)
     return [{"symbol": s, "before": Decimal(saved[s]["quantity"]) if s in saved else portfolio.ZERO,
              "after": holdings[s]["quantity"] if s in holdings else portfolio.ZERO,
              "price": holdings[s]["price"] if s in holdings else None,
+             "imported": traded.get(s, portfolio.ZERO),
              "elsewhere": elsewhere.get(s, []) if s in holdings else []}
             for s in sorted(saved.keys() | holdings.keys())]
 

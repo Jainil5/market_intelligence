@@ -62,7 +62,7 @@ def _quote(symbol: str, data: dict) -> tuple[Decimal, datetime, str, str]:
         raise SourceError(f"{NAME} has no latest price for {symbol}") from e
 
 
-def _splits(symbol: str, days: int) -> list[tuple[str, float]]:
+def splits(symbol: str, days: int) -> list[tuple[str, float]]:
     """(date, new units for each old one) for recent splits and bonus issues."""
     found = _chart(symbol, days).get("events", {}).get("splits", {}).values()
     return [(datetime.fromtimestamp(s["date"], UTC).date().isoformat(), s["numerator"] / s["denominator"])
@@ -108,7 +108,7 @@ def fundamentals(symbol: str, currency: str) -> list[tuple[str, str, float]]:
         facts = [f for f in facts if f[0] != "shares"]
         if counts:
             _, day, shares = counts[-1]
-            change = _share_change(_splits(symbol, 400), day, end.date().isoformat())
+            change = _share_change(splits(symbol, 400), day, end.date().isoformat())
             facts += [("shares", day, shares * change)] if change else []
     except (LookupError, TypeError, ValueError, ZeroDivisionError) as e:
         raise SourceError(f"{NAME} sent fundamentals for {symbol} in a new format") from e

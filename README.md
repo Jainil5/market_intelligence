@@ -140,7 +140,8 @@ It tells you how to get a Kite Connect key. Then open **Portfolio** in the app a
 - Zerodha needs a fresh login each time you load. The app logs out as soon as it has read your holdings, and never
   saves the login.
 - It only reads holdings. It has no code to place orders.
-- Zerodha sends your average price, not your buy dates or past sales. For booked profit, import your trades instead.
+- Zerodha sends your average price, not your buy dates or past sales.
+- To get booked profit and your return a year, import your tradebook too (below).
 - Pledged, margin and sold-today shares are pointed out for you to check, because Zerodha does not document how it
   counts them.
 - Run the app on its usual port, 8501. Zerodha sends you back to that address.
@@ -208,6 +209,24 @@ The verdict always compares the model with the simplest guess, "the price will n
 | `MI_SPARK_MASTER` | `local[*]` | Set to use a Spark cluster |
 | `MI_SPARK_MEMORY` | `2g` | Memory for Spark |
 
+## Compare your return with the Nifty 50
+
+The Portfolio page shows your return a year (XIRR) next to the Nifty 50. Each time you bought, the same rupees go into
+the index at that day's close. When you sold, that index holding is sold too.
+
+It needs your buy dates. In Zerodha Console, open **Reports**, then **Tradebook**, and download **Equity** as CSV. One
+file covers at most a year, so download every year. On the Portfolio page, add all the files together under
+**Import CSV or Excel**, check the list, and save.
+
+- The tradebook has no splits or bonus shares, so they are added from Yahoo's list.
+- If you loaded your holdings from Zerodha first, each stock is checked against them. A stock that does not add up is
+  left out, and the page says why. Usually an IPO, a transfer or an older file is missing.
+- Trades take the place of the holding loaded from Zerodha, so nothing is counted twice.
+- Importing again later only adds what is new.
+- Dividends are left out on both sides. So are your brokerage and taxes.
+- A return a year is only shown once your first trade is a year old, and your money has been in for six months on
+  average.
+
 ## Good to know
 
 - Brokerage and charges are not in the profit figures.
@@ -226,7 +245,7 @@ The verdict always compares the model with the simplest guess, "the price will n
 
 ## Not built yet
 
-- Angel One sync, more stocks, comparison charts, XIRR
+- Angel One sync, comparison charts
 - Market Detective, backtesting, chart replay
 
 ## Development

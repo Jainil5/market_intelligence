@@ -22,11 +22,21 @@ class Lot:
     price: Decimal  # cost per unit
 
 
-def replay(transactions: list[dict]) -> tuple[list[Lot], Decimal]:
+@dataclass
+class Sale:
+    bought: str
+    sold: str
+    quantity: Decimal
+    cost: Decimal  # for all of these units
+    proceeds: Decimal
+
+
+def replay(transactions: list[dict], sales: list[Sale] | None = None) -> tuple[list[Lot], Decimal]:
     """Open lots and booked profit for one symbol in one account.
 
     buy/sell: quantity at price. bonus: extra units received at no cost.
     split: quantity is the number of new units for each old one (5 for a 1-into-5 split).
+    `sales`, if given, is filled with what each sale used up.
     """
     lots: list[Lot] = []
     booked = ZERO
@@ -53,6 +63,8 @@ def replay(transactions: list[dict]) -> tuple[list[Lot], Decimal]:
             while left:
                 used = min(left, lots[0].quantity)
                 booked += used * (price - lots[0].price)
+                if sales is not None:
+                    sales.append(Sale(lots[0].date, t["date"], used, used * lots[0].price, used * price))
                 lots[0].quantity -= used
                 left -= used
                 if not lots[0].quantity:

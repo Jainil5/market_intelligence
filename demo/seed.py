@@ -2,7 +2,6 @@
 
 import zlib
 from datetime import UTC, date, datetime, timedelta
-from decimal import Decimal
 
 import numpy as np
 import pandas as pd
@@ -52,7 +51,9 @@ def load(through: date | None = None) -> None:
     through = through or datetime.now(UTC).date() - timedelta(days=1)
     for symbol in PRICES:
         market.save_candles(symbol, path(symbol, through), "demo")
-    market.save_usd_inr(through.isoformat(), Decimal("85.00"), "demo")
+    with database.connect() as db:
+        db.executemany("INSERT OR REPLACE INTO fx_rates VALUES ('USDINR',?,'85.00','demo')",
+                       [(d.date().isoformat(),) for d in pd.date_range(START, through)])
     for symbol, scale in (("RELIANCE", 1e12), ("TCS", 2.4e12), ("AAPL", 3.9e11)):
         end = f"{through.year - 1}-03-31"
         market.save_fundamentals(symbol, [("revenue", end, 1.0 * scale), ("net_income", end, .1 * scale),

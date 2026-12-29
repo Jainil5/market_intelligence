@@ -3,11 +3,12 @@
 import os
 import shutil
 import sys
+from datetime import UTC, datetime, timedelta
 
 import pandas as pd
 from pyspark.sql import DataFrame, SparkSession
 
-from engine import config, database
+from engine import config, database, market
 
 
 def session() -> SparkSession:
@@ -29,9 +30,12 @@ def session() -> SparkSession:
 
 def load_candles(spark: SparkSession) -> DataFrame:
     """Copy candles out of SQLite into Parquet, one folder per market, and read them with Spark."""
+    # The Nifty 50 can go back further than the rest, to compare it with old trades.
+    first = datetime.now(UTC).date() - timedelta(days=market.HISTORY_DAYS + 30)
     with database.connect() as db:
         data = pd.read_sql_query("SELECT i.market, c.symbol, c.date, c.open, c.high, c.low, c.close, c.volume "
-                                 "FROM candles c JOIN tracked i USING (symbol) ORDER BY c.symbol, c.date", db)
+                                 "FROM candles c JOIN tracked i USING (symbol) WHERE c.date >= ? "
+                                 "ORDER BY c.symbol, c.date", db, params=(first.isoformat(),))
     if data.empty:
         raise RuntimeError("No prices saved yet. Run 'mi download' first (or 'mi --demo download' for demo data).")
     folder = config.data_dir() / "candles.parquet"

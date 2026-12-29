@@ -185,6 +185,33 @@ def usd_inr() -> dict | None:
     return {**found[0], "rate": Decimal(found[0]["rate"])} if found else None
 
 
+def history_since(day: str, dollars: bool) -> None:
+    """Make sure Nifty 50 prices, and exchange rates if needed, reach back to `day`. Tries once every half hour."""
+    if config.is_demo():
+        return
+    days = (datetime.now(UTC).date() - date.fromisoformat(day)).days + 15
+    for name, wanted, sql in (
+            ("NIFTY50", True, "SELECT MIN(date) AS d FROM candles WHERE symbol = 'NIFTY50'"),
+            ("USDINR", dollars, "SELECT MIN(date) AS d FROM fx_rates WHERE pair = 'USDINR'")):
+        have = database.rows(sql)[0]["d"]
+        attempt = f"history:{name}"
+        if (not wanted or have and have <= day
+                or time_module.monotonic() - _last_try.get(attempt, float("-inf")) < 1800):
+            continue
+        _last_try[attempt] = time_module.monotonic()
+        try:
+            if name == "NIFTY50":
+                save_candles(name, yahoo.history("^NSEI", days)[0], yahoo.NAME)
+                continue
+            bars = yahoo.history("INR=X", days)[0].dropna(subset=["close"])
+            rates = zip(bars["date"], bars["close"], strict=True)
+            with database.connect() as db:
+                db.executemany("INSERT OR IGNORE INTO fx_rates VALUES ('USDINR',?,?,?)",
+                               [(d, str(rate), yahoo.NAME) for d, rate in rates])
+        except SourceError as e:
+            log.warning("No older %s history: %s", name, e)
+
+
 def fundamentals(symbol: str) -> dict:
     """Latest value of each field, fetched at most once a day."""
     info = database.instrument(symbol)

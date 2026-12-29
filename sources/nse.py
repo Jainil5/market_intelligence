@@ -25,9 +25,10 @@ def parse(body: str, size: int) -> dict[str, dict]:
             name, sector = r["Company Name"].strip(), r["Industry"].strip()
             if symbol.startswith("DUMMY"):  # a stand-in while a company is being split
                 continue
+            isin = r["ISIN Code"].strip().upper()  # finds a share again after its symbol changes
             if not re.fullmatch(r"[A-Z0-9&-]{1,20}", symbol) or not name or not sector:
                 raise ValueError(symbol)
-            rows[symbol] = {"symbol": symbol, "name": name, "sector": sector}
+            rows[symbol] = {"symbol": symbol, "name": name, "sector": sector, "isin": isin}
     except (KeyError, AttributeError, ValueError, csv.Error) as e:
         raise SourceError("NSE sent its stock list in a new format") from e
     if abs(len(rows) - size) > 5:
@@ -42,7 +43,7 @@ def update() -> dict[str, list[str]]:
         raise SourceError("NSE's lists do not agree with each other. Try again later.")
     before = {r["symbol"] for r in csv.DictReader(FILE.open(encoding="utf-8"))} if FILE.exists() else set()
     with FILE.open("w", encoding="utf-8", newline="") as f:
-        out = csv.DictWriter(f, ["symbol", "name", "sector", "top", "yahoo"], lineterminator="\n")
+        out = csv.DictWriter(f, ["symbol", "name", "sector", "top", "yahoo", "isin"], lineterminator="\n")
         out.writeheader()
         for symbol, row in sorted(lists[500].items()):
             out.writerow({**row, "top": min(n for n in database.TOPS if symbol in lists[n]),

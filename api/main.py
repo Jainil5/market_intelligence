@@ -17,8 +17,20 @@ from fastapi import BackgroundTasks, Depends, FastAPI, File, Form, HTTPException
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from brokers import csv_import
-from engine import alerts, config, database, download, forecasts, indicators, market, notify, portfolio, screener
+from brokers import csv_import, tradebook
+from engine import (
+    alerts,
+    config,
+    database,
+    download,
+    forecasts,
+    indicators,
+    market,
+    notify,
+    portfolio,
+    returns,
+    screener,
+)
 from leo import briefs, client, draft_alert, leo
 from sources import news
 
@@ -210,6 +222,27 @@ def import_file(file: Annotated[UploadFile, File()], account: Annotated[str, For
     if len(content) > MAX_UPLOAD:
         raise HTTPException(413, "The file is too large (limit 5 MB)")
     return csv_import.load(content, file.filename or "", account, dry_run)
+
+
+@app.get("/portfolio/returns", tags=["portfolio"])
+def portfolio_returns():
+    """Your return a year, against the same money put into the Nifty 50 on the same days."""
+    market.freshen(["NIFTY50", *portfolio.owned_symbols()])
+    return market.plain(returns.against_nifty())
+
+
+@app.post("/portfolio/tradebook", tags=["portfolio"])
+def import_tradebook(files: Annotated[list[UploadFile], File(description="Tradebooks from Zerodha Console")],
+                     dry_run: Annotated[bool, Form()] = True):
+    """Read Zerodha tradebooks. Shows what would be saved, and saves it only when dry_run is false."""
+    read = [(f.file.read(MAX_UPLOAD + 1), f.filename or "") for f in files[:30]]
+    if any(len(content) > MAX_UPLOAD for content, _ in read):
+        raise HTTPException(413, "A file is too large (limit 5 MB)")
+    found = tradebook.plan(read)
+    if not dry_run:
+        tradebook.save(found)
+    return market.plain({**{k: found[k] for k in ("left_out", "skipped")}, "saved": not dry_run, "stocks": [
+        {k: s[k] for k in ("symbol", "trades", "new", "held", "splits", "replaces")} for s in found["stocks"]]})
 
 
 # --- News ---

@@ -14,7 +14,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from pydantic import BaseModel, Field
 
-from engine import config, database, forecasts, indicators, market, portfolio, screener
+from engine import config, database, forecasts, indicators, market, portfolio, returns, screener
 from engine.evidence import as_dicts, number
 from leo import leo
 from sources import news
@@ -149,9 +149,9 @@ def get_forecast(symbol: Symbol):
 
 @tool
 def get_portfolio():
-    """The user's holdings, profit and loss, and total in rupees."""
-    market.freshen(portfolio.owned_symbols())
-    return market.plain(portfolio.summary())
+    """The user's holdings, profit and loss, total in rupees, and return a year against the Nifty 50."""
+    market.freshen(["NIFTY50", *portfolio.owned_symbols()])
+    return market.plain({**portfolio.summary(), "against_nifty50": returns.against_nifty()})
 
 
 TOOLS = [search_instruments, get_quote, get_price_history, research_stock, why_did_it_move, get_market,

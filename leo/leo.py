@@ -7,7 +7,7 @@ and its answer is shown only if it passes leo/checks.py. Without the AI, the evi
 import json
 import re
 
-from engine import config, database, market, portfolio
+from engine import config, database, market, portfolio, returns
 from engine.evidence import Evidence, as_dicts, number
 from engine.text import money, moved
 from leo import checks, client, prompts
@@ -123,9 +123,29 @@ def portfolio_today() -> dict:
     return _answer("Why did my portfolio change today?", evidence, length="three or four")
 
 
+def my_return() -> dict:
+    """How has my money done against the Nifty 50?"""
+    market.freshen(["NIFTY50", *portfolio.owned_symbols()])
+    r = returns.against_nifty()
+    if not r["stocks"]:
+        return _answer("", [], empty="I need your buy dates for this. Import your trades on the Portfolio page.")
+    inr = lambda amount: money(abs(amount), "INR", 0)  # noqa: E731
+    made = lambda amount: f"{'made' if amount >= 0 else 'lost'} {inr(amount)}"  # noqa: E731
+    facts = [f"Since {r['since']}, your trades {made(r['gain'])}. The same money in the Nifty 50 on the same days "
+             f"would have {made(r['nifty_gain'])}. Dividends and charges are not counted on either side."]
+    if r["yearly_pct"] is not None and r["nifty_yearly_pct"] is not None:
+        facts.append(f"That is {r['yearly_pct']:+.1f}% a year for you and {r['nifty_yearly_pct']:+.1f}% a year for "
+                     "the Nifty 50.")
+    if r["left_out"]:
+        facts.append(f"Not counted, because something is missing: {', '.join(x['symbol'] for x in r['left_out'])}.")
+    return _answer("How has my money done against the Nifty 50?",
+                   [Evidence("portfolio", f, "Your trades and Nifty 50 closes") for f in facts])
+
+
 # --- Chat ---
 
 _MINE = re.compile(r"\b(?:my|portfolio|holdings?|i own|do i have)\b", re.I)
+_RETURN = re.compile(r"\b(?:returns?|xirr|cagr|beat\w*|against|versus|vs|compared?|outperform\w*)\b", re.I)
 _MARKET = {"IN": r"\b(?:india\w*|nifty|sensex|nse|bse)\b", "US": r"\b(?:us|usa|america\w*|wall street|s&p|nasdaq)\b",
            "CRYPTO": r"\bcrypto\w*\b"}
 _FORECAST = re.compile(r"\b(?:predict\w*|forecast\w*|estimate|tomorrow|next week|will it|going to)\b", re.I)
@@ -176,7 +196,7 @@ def ask(question: str, symbol: str | None = None) -> dict:
                     evidence += data.forecast(s)
             result = _answer(question, evidence, length="three or four")
     elif _MINE.search(question):
-        used, result = ["data", "news"], portfolio_today()
+        used, result = (["data"], my_return()) if _RETURN.search(question) else (["data", "news"], portfolio_today())
     elif not (markets or symbols or _GENERAL.search(question)):
         used, result = [], _answer(question, [], empty="I could not tell which stock or market you mean. Name one I "
                                                        "track, such as Reliance, Apple, Bitcoin or the Indian market.")

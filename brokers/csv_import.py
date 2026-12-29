@@ -37,6 +37,9 @@ def _read(content: bytes, filename: str) -> pd.DataFrame:
             table = pd.read_csv(io.BytesIO(content), dtype=str, encoding="utf-8-sig", skipinitialspace=True)
     except Exception as e:  # the readers raise many different errors for a bad file
         raise ImportProblem([f"Could not read the file: {e}"]) from e
+    if {"isin", "trade_id"} <= set(table.columns):
+        raise ImportProblem(["This is a Zerodha tradebook. Import it as a tradebook, so that splits and shares "
+                             "already loaded from Zerodha are handled."])
     heads = {re.sub(r"[\s_.]+", " ", str(c)).strip().lower(): c for c in table.columns}
     picked = {ours: heads[name] for ours, names in COLUMNS.items() for name in names[::-1] if name in heads}
     if lacking := [c for c in ("symbol", "quantity", "price", "date") if c not in picked]:

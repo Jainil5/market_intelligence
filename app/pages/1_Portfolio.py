@@ -4,8 +4,8 @@ import pandas as pd
 import streamlit as st
 
 from app import ui
-from brokers import csv_import, zerodha
-from engine import config, market, portfolio
+from brokers import csv_import, tradebook, zerodha
+from engine import config, market, portfolio, returns
 
 ui.page("Portfolio")
 if message := st.session_state.pop("portfolio_message", None):
@@ -40,6 +40,10 @@ def review(found: dict) -> None:
         st.info("Zerodha lists no holdings.")
     for line in found["check"]:
         st.warning(ui.text(line))
+    for c in changes:
+        if c["imported"] and c["imported"] != c["after"]:
+            st.warning(f"{c['symbol']}: Zerodha says {show(c['after'])}, but your imported trades add up to "
+                       f"{show(c['imported'])}. Import a newer tradebook to bring it up to date.")
     twice = [c["symbol"] for c in changes if c["elsewhere"]]
     new_twice = [c["symbol"] for c in changes if c["elsewhere"] and not c["before"]]
     leave_out = st.multiselect(
@@ -59,7 +63,82 @@ def review(found: dict) -> None:
         st.rerun()
 
 
+def review_trades(found: dict) -> None:
+    st.subheader("Check your tradebook")
+    show = lambda number: f"{number.normalize():f}"  # noqa: E731
+    if found["stocks"]:
+        st.dataframe(pd.DataFrame([{
+            "Symbol": s["symbol"], "Trades": s["trades"], "New": s["new"], "You hold now": show(s["held"]),
+            "Splits and bonuses added": ", ".join(s["splits"]) or "–",
+            "Takes the place of": "Holding loaded from Zerodha" if s["replaces"] else "–"}
+            for s in found["stocks"]]), hide_index=True)
+    if found["left_out"]:
+        st.warning(f"Not imported, because the trades do not add up: {len(found['left_out'])}. "
+                   "Anything already loaded for them stays as it is.")
+        st.dataframe(pd.DataFrame([{"Symbol": s["symbol"], "Why": s["reason"]} for s in found["left_out"]]),
+                     hide_index=True)
+        st.caption("The tradebook does not list shares from an IPO, a transfer from another broker, or a company that "
+                   "was broken up. To fix one, add it as a transaction in the account “Zerodha”, then import again.")
+    if found["skipped"]:
+        st.caption(f"Skipped {found['skipped']} trades that are not shares, such as futures and options.")
+    save, cancel, _ = st.columns([1, 1, 4])
+    if save.button("Save", type="primary", key="trades-save", disabled=not found["stocks"]):
+        try:
+            done = tradebook.save(found)
+        except ValueError as e:
+            st.error(f"Nothing was saved. {ui.text(str(e))}")
+        else:
+            del st.session_state["trades"]
+            st.session_state["portfolio_message"] = f"Saved {done['new']} new trades in {done['stocks']} stocks."
+            st.rerun()
+    if cancel.button("Cancel", key="trades-cancel"):
+        del st.session_state["trades"]
+        st.rerun()
+
+
+def against_nifty() -> None:
+    st.subheader("Your return against the Nifty 50")
+    with st.spinner("Comparing with the Nifty 50…"):
+        market.fresh_quote("NIFTY50")
+        r = returns.against_nifty()
+    if not r["stocks"]:
+        st.info("This needs the dates you bought. Download your tradebook from Zerodha Console and use "
+                "“Import CSV or Excel” above.")
+    else:
+        rate = lambda value: "–" if value is None else f"{value:+.1f}%"  # noqa: E731
+        mine, index, gain, ahead = st.columns(4)
+        mine.metric("Your return a year", rate(r["yearly_pct"]))
+        index.metric("Nifty 50 a year, same money", rate(r["nifty_yearly_pct"]))
+        gain.metric("Your profit", ui.signed(r["gain"], places=0))
+        ahead.metric("Nifty 50 profit, same money", ui.signed(r["nifty_gain"], places=0))
+        word = "more" if r["ahead_by"] >= 0 else "less"
+        st.markdown(f"Since {r['since']}, you made **{ui.text(ui.money(abs(r['ahead_by']), 'INR', 0))} {word}** than "
+                    "if you had put the same money into the Nifty 50 on the same days, and taken it out when you sold.")
+        if r["too_short"]:
+            st.caption(returns.TOO_SHORT)
+        elif r["yearly_pct"] is None or r["nifty_yearly_pct"] is None:
+            st.caption("There is no single return a year for this pattern of buying and selling.")
+        with st.expander("By stock"):
+            st.dataframe(pd.DataFrame([{
+                "Name": s["name"], "Held": "Yes" if s["held"] else "Sold", "First bought": s["since"],
+                "Bought for": round(s["put_in"]), "Profit": round(s["gain"]),
+                "Nifty 50, same money": round(s["nifty_gain"]), "Difference": round(s["ahead_by"]),
+                "A year": s["yearly_pct"], "Nifty 50 a year": s["nifty_yearly_pct"]} for s in r["stocks"]]),
+                hide_index=True, column_config={
+                    **{c: st.column_config.NumberColumn(c + " (₹)", format="localized", step=1)
+                       for c in ("Bought for", "Profit", "Nifty 50, same money", "Difference")},
+                    **{c: st.column_config.NumberColumn(format="%.1f%%") for c in ("A year", "Nifty 50 a year")}})
+        st.caption(" ".join(r["notes"]))
+    if r["left_out"]:
+        with st.expander(f"Not in this comparison: {len(r['left_out'])}"):
+            for s in r["left_out"]:
+                st.markdown(ui.text(f"{s['symbol']}: {s['reason']}."))
+
+
 finish_login()
+if "trades" in st.session_state:
+    review_trades(st.session_state["trades"])
+    st.stop()
 if "zerodha" in st.session_state:
     review(st.session_state["zerodha"])
     st.stop()
@@ -97,11 +176,27 @@ with add.expander("Add a transaction", expanded=not portfolio.transactions()):
 with load.expander("Import CSV or Excel"):
     st.caption("Columns: symbol, quantity, price, date. Optional: type, note. Dates like 2024-03-05 or 05/03/2024 "
                "(day first). Importing the same file twice does not double your holdings.")
-    upload = st.file_uploader("File", type=["csv", "xlsx"], max_upload_size=5)
-    import_account = st.text_input("Account for these trades", "Main")
-    if upload and st.button("Import", type="primary"):
+    st.caption("Zerodha: in Console, open Reports, then Tradebook, and download Equity as CSV. One file covers at most "
+               "a year, so add a file for every year here together.")
+    uploads = st.file_uploader("Files", type=["csv", "xlsx"], max_upload_size=5, accept_multiple_files=True)
+    files = [(u.getvalue(), u.name) for u in uploads]
+    from_zerodha = bool(files) and all(tradebook.is_tradebook(*f) for f in files)
+    if from_zerodha:
+        if st.button("Check these trades", type="primary"):
+            try:
+                with st.spinner("Checking your trades, and looking up splits and bonus shares…"):
+                    st.session_state["trades"] = tradebook.plan(files)
+            except csv_import.ImportProblem as e:
+                st.error("Nothing was imported.\n\n" + "\n\n".join(ui.text(line) for line in e.errors[:10]))
+            else:
+                st.rerun()
+    elif len(files) > 1:
+        st.info("Import one file at a time, unless they are all Zerodha tradebooks.")
+    else:
+        import_account = st.text_input("Account for these trades", "Main")
+    if len(files) == 1 and not from_zerodha and st.button("Import", type="primary"):
         try:
-            result = csv_import.load(upload.getvalue(), upload.name, import_account)
+            result = csv_import.load(*files[0], import_account)
         except csv_import.ImportProblem as e:
             st.error("Nothing was imported.\n\n" + "\n\n".join(ui.text(line) for line in e.errors[:10]))
         else:
@@ -139,13 +234,19 @@ st.caption(" ".join(summary["notes"]))
 if rate:
     st.caption(f"1 USD = ₹{rate['rate']} on {rate['date']} ({rate['source']}).")
 
+against_nifty()
+
 for column, (label, split) in zip(st.columns(3), summary["split_pct"].items(), strict=True):
     column.markdown(f"**By {label}**")
     for name, share in split.items():
         column.progress(min(float(share) / 100, 1.0), text=f"{config.MARKETS.get(name, name)}: {share:.1f}%")
 
 with st.expander("All transactions"):
-    for t in portfolio.transactions():
+    history = portfolio.transactions()[::-1]
+    if len(history) > 100:
+        only = st.selectbox("Show", ["The newest 100", *sorted({t["symbol"] for t in history})])
+        history = history[:100] if only == "The newest 100" else [t for t in history if t["symbol"] == only]
+    for t in history:
         text, button = st.columns([6, 1])
         text.markdown(ui.text(f"{t['date']} · {t['type']} {t['quantity']} {t['symbol']} at {t['price']} · "
                               f"{t['account']}" + (" (date loaded, not bought)" if t["source"] == "zerodha" else "")
