@@ -80,17 +80,23 @@ def test_yahoo_formats(monkeypatch):
         "timestamp": [1704858300], "indicators": {"quote": [
             {"open": [1], "high": [2], "low": [1], "close": [None], "volume": [5]}]}}]}}
     monkeypatch.setattr(yahoo, "get_json", lambda *_: chart)
-    assert yahoo.candles("X", 5)[0].iloc[0]["date"] == "2024-01-10"
+    assert yahoo.history("X", 5)[0].iloc[0]["date"] == "2024-01-10"
     assert yahoo.quote("X")[0] == Decimal("101.5")
     facts = {"timeseries": {"result": [
         {"meta": {"type": ["annualNetIncome"]},
-         "annualNetIncome": [None, {"asOfDate": "2024-03-31", "reportedValue": {"raw": 5.0}}]},
-        {"meta": {"type": ["trailingPeRatio"]}}]}}
-    monkeypatch.setattr(yahoo, "get_json", lambda *_: facts)
-    assert yahoo.fundamentals("X") == [("net_income", "2024-03-31", 5.0)]
+         "annualNetIncome": [None, {"asOfDate": "2024-03-31", "currencyCode": "USD", "reportedValue": {"raw": 5.0}}]},
+        {"meta": {"type": ["annualOrdinarySharesNumber"]}, "annualOrdinarySharesNumber": [
+            {"asOfDate": "2024-03-31", "currencyCode": "USD", "reportedValue": {"raw": 10}}]},
+        {"meta": {"type": ["annualTotalDebt"]}}]}}
+    chart["chart"]["result"][0]["events"] = {"splits": {
+        "a": {"date": 1730087100, "numerator": 2.0, "denominator": 1.0},  # October 2024
+        "b": {"date": 1600000000, "numerator": 5.0, "denominator": 1.0}}}
+    monkeypatch.setattr(yahoo, "get_json", lambda url, _: facts if "timeseries" in url else chart)
+    assert yahoo.fundamentals("X", "USD") == [("net_income", "2024-03-31", 5.0), ("shares", "2024-03-31", 20.0)]
+    assert yahoo.fundamentals("X", "INR") == [("shares", "2024-03-31", 20.0)]
     monkeypatch.setattr(yahoo, "get_json", lambda *_: {"chart": {"result": None}})
     with pytest.raises(base.SourceError):
-        yahoo.candles("X", 5)
+        yahoo.history("X", 5)
 
 
 def test_one_broken_source_does_not_stop_the_rest(monkeypatch):
@@ -149,6 +155,32 @@ def test_feed_reading_and_no_duplicates():
     assert news.latest(["INFY"])[0]["symbols"] == ["INFY"]
     assert news.latest(["TCS"]) == []
     assert news.latest([]) == []
+
+
+BSE = b"""<rss version="2.0"><channel><title>BSE</title>
+<item><title>Network 18 Media &amp; Investments Ltd (532798)</title><link>https://example.com/a.pdf</link>
+  <description>Disclosure for Reliance Industries Ltd</description><pubDate>29-Dec-2024 10:15:58</pubDate></item>
+<item><title>Procter &amp; Gamble Hygiene and Health Care Ltd (500459)</title><link>https://example.com/c.pdf</link>
+  <description>Results</description><pubDate>29-Dec-2024 10:15:58</pubDate></item>
+<item><title>Reliance Industries Ltd (500325)</title><link>https://example.com/b.pdf</link>
+  <description>Outcome of board meeting</description><pubDate>29-Dec-2024 17:16:40</pubDate></item>
+</channel></rss>"""
+
+
+def test_bse_filings_use_indian_time_and_belong_to_the_company_that_filed():
+    assert news.save(news.parse("BSE", "filing", BSE)) == 1
+    filing = news.latest(["RELIANCE"])[0]
+    assert filing["title"] == "Reliance Industries Ltd (500325): Outcome of board meeting"
+    assert filing["published_at"] == "2024-12-29T11:46:40+00:00"
+
+
+def test_ratios_are_calculated_and_skipped_for_a_loss(give_prices):
+    give_prices("TCS", [90, 100])
+    end = day(100)
+    market.save_fundamentals("TCS", [("shares", end, 10.0), ("net_income", end, 50.0), ("equity", end, -5.0)], "test")
+    fields = market.fundamentals("TCS")["fields"]
+    assert (fields["market_cap"]["value"], fields["pe_ratio"]["value"]) == (1000, 20)
+    assert "price_to_book" not in fields
 
 
 def test_search():

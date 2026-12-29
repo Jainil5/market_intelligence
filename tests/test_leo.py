@@ -73,6 +73,13 @@ def test_strength_labels(give_prices, ai):
     assert leo.why_moved("RELIANCE")["strength"] == "Likely"
 
 
+def test_routine_paperwork_is_not_a_reason(give_prices):
+    big_move(give_prices)
+    story(title="Reliance Industries Ltd (500325): Newspaper clippings of the advertisement")
+    story(kind="news", ago=0)
+    assert leo.why_moved("RELIANCE")["strength"] == "Unclear"
+
+
 def test_later_news_is_not_a_reason(give_prices):
     big_move(give_prices)
     story(ago=0)

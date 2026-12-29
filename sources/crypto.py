@@ -10,7 +10,7 @@ import pandas as pd
 
 from sources.base import SourceError, get_json
 
-BINANCE = "https://api.binance.com/api/v3"
+BINANCE = "https://data-api.binance.vision/api/v3"  # Binance's public address for market data only
 COINBASE = "https://api.exchange.coinbase.com/products"
 COLUMNS = ["date", "open", "high", "low", "close", "volume"]
 

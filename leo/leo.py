@@ -78,7 +78,7 @@ def _strength(move: dict, stories: list[Evidence]) -> tuple[str, str]:
         return "Likely", "Most of its market moved the same way that day."
     if stories:
         return "Unclear", "There was news, but the move was within the normal daily range."
-    return "Unclear", "No filing or news was found around the move."
+    return "Unclear", "No filing or news that could explain the move was found."
 
 
 def explain_chart(symbol: str) -> dict:

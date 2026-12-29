@@ -56,7 +56,7 @@ def load(through: date | None = None) -> None:
     for symbol, scale in (("RELIANCE", 1e12), ("TCS", 2.4e12), ("AAPL", 3.9e11)):
         end = f"{through.year - 1}-03-31"
         market.save_fundamentals(symbol, [("revenue", end, 1.0 * scale), ("net_income", end, .1 * scale),
-                                          ("pe_ratio", through.isoformat(), 24.5)], "demo")
+                                          ("shares", end, 6e-4 * scale)], "demo")
     _news(through)
     if not portfolio.transactions():
         _holdings(through)

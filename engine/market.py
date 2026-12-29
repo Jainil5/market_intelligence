@@ -104,15 +104,14 @@ def refresh(symbol: str) -> dict | None:
     symbol = info["symbol"]
     if config.is_demo():
         return quote(symbol)
-    source = crypto if info["market"] == "CRYPTO" else yahoo
-    key = symbol if info["market"] == "CRYPTO" else info["yahoo"]
-    history, name = source.candles(key, HISTORY_DAYS)
+    if info["market"] == "CRYPTO":
+        history, name = crypto.candles(symbol, HISTORY_DAYS)
+        latest = crypto.quote(symbol)
+    else:
+        history, latest = yahoo.history(info["yahoo"], HISTORY_DAYS)
+        name = yahoo.NAME
     save_candles(symbol, history, name)
-    try:
-        price, at, status, name = source.quote(key)
-        save_quote(symbol, price, at, status, name)
-    except SourceError as e:
-        log.warning("No latest price for %s: %s", symbol, e)
+    save_quote(symbol, *latest)
     return quote(symbol)
 
 
@@ -207,11 +206,19 @@ def fundamentals(symbol: str) -> dict:
     if not config.is_demo() and waited and (not have or have[0]["fetched_at"] < day_ago):
         _last_try[attempt] = time_module.monotonic()
         try:
-            save_fundamentals(info["symbol"], yahoo.fundamentals(info["yahoo"]), "Yahoo Finance")
+            save_fundamentals(info["symbol"], yahoo.fundamentals(info["yahoo"], info["currency"]), "Yahoo Finance")
             have = database.rows(sql, (info["symbol"],))
         except SourceError as e:
             log.warning("No fundamentals for %s: %s", symbol, e)
     fields = {r["field"]: {"value": r["value"], "period_end": r["period_end"], "source": r["source"]} for r in have}
+    latest = quote(info["symbol"])
+    if latest and "shares" in fields:
+        size = float(latest["price"]) * fields["shares"]["value"]
+        fields["market_cap"] = {"value": size, "period_end": latest["date"], "source": "Calculated"}
+        for name, base in (("pe_ratio", "net_income"), ("price_to_book", "equity")):
+            if fields.get(base, {}).get("value", 0) > 0:  # these ratios mean nothing for a loss
+                fields[name] = {"value": size / fields[base]["value"], "period_end": latest["date"],
+                                "source": "Calculated"}
     return {"symbol": info["symbol"], "currency": info["currency"], "fields": fields}
 
 

@@ -8,6 +8,12 @@ from engine import config, database, forecasts, indicators, market
 from engine.evidence import Evidence
 from sources import news
 
+# Paperwork that companies must file but that does not move a price.
+_ROUTINE = re.compile(
+    r"trading window|newspaper|clipping|share certificate|duplicate certificate|loss of (?:share )?certificate|"
+    r"compliance certificate|regulation 74|esop|esos|employee stock|investor (?:meet|presentation|conference)|"
+    r"analysts?\b.*\bmeet|schedule of|reconciliation of share capital|\biepf\b|kyc", re.I)
+
 
 def moved(pct: float) -> str:
     """'rose 1.2%', 'fell 0.4%' or 'was flat (0.0%)'."""
@@ -73,8 +79,8 @@ class DataAgent:
             found.append(Evidence("price", f"Volume was {m['volume_ratio']:.1f} times the 20-day average.", **shared))
         if m["market_count"] >= 3:  # fewer than this is not a market
             found.append(Evidence("market", f"The typical instrument we track in {config.MARKETS[m['market']]} "
-                                  f"{moved(m['market_change_pct'])} the same day ({m['market_count']} compared).",
-                                  **shared))
+                                  f"{moved(m['market_change_pct'])} the same day "
+                                  f"({m['market_count']} compared).", **shared))
         return found
 
     def chart(self, symbol: str) -> list[Evidence]:
@@ -108,7 +114,8 @@ class DataAgent:
         currency, found = data["currency"], []
         amounts = {"market_cap": "Market value", "revenue": "Yearly revenue", "net_income": "Yearly net profit",
                    "total_debt": "Total debt", "free_cash_flow": "Yearly free cash flow"}
-        ratios = {"pe_ratio": "Price to earnings ratio", "price_to_book": "Price to book ratio"}
+        ratios = {"pe_ratio": "Price to earnings ratio, using the last full year",
+                  "price_to_book": "Price to book ratio"}
         for field, fact in data["fields"].items():
             if field in amounts:
                 text = f"{amounts[field]}: {big(fact['value'], currency)}"
@@ -144,7 +151,8 @@ class NewsAgent:
         if info["market"] != "CRYPTO" and date.fromisoformat(day).weekday() == 0:
             start -= timedelta(days=2)
         end = datetime.combine(date.fromisoformat(day) + timedelta(days=1), datetime.min.time(), start.tzinfo)
-        items = news.latest([info["symbol"]], self._utc(start), self._utc(end), limit=30)
+        items = [n for n in news.latest([info["symbol"]], self._utc(start), self._utc(end), limit=100)
+                 if n["kind"] == "news" or not _ROUTINE.search(n["title"])]
         return self._evidence(sorted(items, key=lambda n: n["kind"] != "filing")[:limit], info["symbol"])
 
     def recent(self, symbols: list[str] | None, days: int = 7, limit: int = 6) -> list[Evidence]:

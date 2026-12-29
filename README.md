@@ -112,6 +112,9 @@ The verdict always compares the model with the simplest guess, "the price will n
 - 1 USDT is treated as 1 USD for Binance prices.
 - Yahoo Finance is an unofficial source for personal use. Replace `sources/yahoo.py` with a licensed one before
   offering this to other people. Check BSE's terms too.
+- News comes from BSE filings, Economic Times, Mint and CoinDesk. There is no news source for US stocks yet, so
+  "Why did it move?" will usually answer "No clear reason found" for them.
+- Routine paperwork, such as trading-window notices, is saved but never counted as a reason for a move.
 - Get legal advice on SEBI rules before a public launch, especially about showing price forecasts.
 
 ## Not built yet
