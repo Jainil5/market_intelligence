@@ -133,7 +133,8 @@ _GENERAL = re.compile(r"\b(?:markets?|stocks?|shares?|prices?|index|indices|news
                       r"fell|fall\w*|rose|ris\w+|mov\w+|up|down|today|economy)\b", re.I)
 _WHY = re.compile(r"\bwhy\b", re.I)
 _ADVICE = re.compile(r"\b(?:should i|buy|sell|hold|invest in|worth it|recommend\w*)\b", re.I)
-_COMMON_WORDS = {"IDEA", "COST", "TITAN", "TRENT", "ETERNAL", "BEL", "HAL", "BSE", "META", "DIS", "IOC", "ENRIN"}
+_COMMON_WORDS = {"IDEA", "COST", "TITAN", "TRENT", "ETERNAL", "BEL", "HAL", "BSE", "META", "DIS", "IOC", "ENRIN",
+                 "ACE", "AMBER", "CLEAN", "CUB", "CUPID", "FACT", "REC", "RITES", "SAIL"}
 
 
 def find_symbols(question: str) -> list[str]:

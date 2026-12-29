@@ -10,6 +10,8 @@ from pathlib import Path
 
 from engine import config
 
+TOPS = (50, 100, 500)
+DEFAULT_TOP = 100
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS instruments (
   symbol TEXT PRIMARY KEY, name TEXT NOT NULL, market TEXT NOT NULL,
@@ -58,12 +60,19 @@ CREATE TABLE IF NOT EXISTS alerts (
 CREATE TABLE IF NOT EXISTS notifications (
   id INTEGER PRIMARY KEY, kind TEXT NOT NULL, title TEXT NOT NULL, text TEXT NOT NULL, key TEXT UNIQUE,
   created_at TEXT NOT NULL, laptop_at TEXT, telegram_at TEXT);
+CREATE TABLE IF NOT EXISTS index_members (symbol TEXT PRIMARY KEY REFERENCES instruments(symbol), top INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS job_runs (
   id INTEGER PRIMARY KEY, job TEXT NOT NULL, status TEXT NOT NULL, started_at TEXT NOT NULL,
   finished_at TEXT, detail TEXT NOT NULL DEFAULT '');
 CREATE UNIQUE INDEX IF NOT EXISTS one_running_job ON job_runs(job) WHERE status = 'running';
 CREATE INDEX IF NOT EXISTS news_by_time ON news_items(published_at);
+-- What prices, news and forecasts are collected for: the chosen Nifty list, everything not in a list (US stocks,
+-- crypto, indices, stocks the user added), and anything the user owns, watches or has an alert on.
+CREATE VIEW IF NOT EXISTS tracked AS SELECT i.* FROM instruments i LEFT JOIN index_members m USING (symbol)
+  WHERE m.top IS NULL OR m.top <= COALESCE((SELECT CAST(value AS INTEGER) FROM settings WHERE key = 'top'), 100)
+     OR symbol IN (SELECT symbol FROM transactions) OR symbol IN (SELECT symbol FROM watchlist_items)
+     OR symbol IN (SELECT symbol FROM alerts);
 """
 
 _ready: set[Path] = set()
@@ -93,6 +102,41 @@ def _use_wal(db: sqlite3.Connection) -> None:
             time.sleep(0.1)
 
 
+def _load_lists(db: sqlite3.Connection) -> None:
+    """Every stock the app knows by name. Which of them it follows is the user's choice: see `tracked`."""
+    def read(name: str) -> list[dict]:
+        with open(config.ROOT / "sources" / name, newline="", encoding="utf-8") as f:
+            return list(csv.DictReader(f))
+    db.executemany("INSERT OR IGNORE INTO instruments VALUES (:symbol,:name,:market,:currency,:sector,:yahoo)",
+                   read("universe.csv"))
+    nifty = read("nifty500.csv")
+    # A share first loaded from Zerodha has only a symbol, so its name and sector are filled in here.
+    db.executemany("""INSERT INTO instruments VALUES (:symbol,:name,'IN','INR',:sector,:yahoo)
+                      ON CONFLICT (symbol) DO UPDATE
+                      SET name = excluded.name, sector = excluded.sector, yahoo = excluded.yahoo
+                      WHERE market = 'IN'""", nifty)
+    db.execute("DELETE FROM index_members")
+    db.executemany("INSERT INTO index_members VALUES (:symbol,:top)", nifty)
+
+
+def reload_lists() -> None:
+    with connect() as db:
+        _load_lists(db)
+
+
+def top() -> int:
+    """How many of the largest Indian stocks the user follows: 50, 100 or 500."""
+    found = rows("SELECT value FROM settings WHERE key = 'top'")
+    return int(found[0]["value"]) if found else DEFAULT_TOP
+
+
+def set_top(number: int) -> None:
+    if number not in TOPS:
+        raise ValueError(f"Choose {', '.join(map(str, TOPS))}")
+    with connect() as db:
+        db.execute("INSERT OR REPLACE INTO settings VALUES ('top', ?)", (str(number),))
+
+
 @contextmanager
 def connect() -> Iterator[sqlite3.Connection]:
     """Commits if the block succeeds, rolls back if it fails."""
@@ -104,11 +148,7 @@ def connect() -> Iterator[sqlite3.Connection]:
         if file not in _ready:
             _use_wal(db)
             db.executescript(SCHEMA)
-            with open(config.ROOT / "sources" / "universe.csv", newline="", encoding="utf-8") as f:
-                db.executemany(
-                    "INSERT OR IGNORE INTO instruments VALUES (:symbol,:name,:market,:currency,:sector,:yahoo)",
-                    list(csv.DictReader(f)),
-                )
+            _load_lists(db)
             db.commit()
             _ready.add(file)
         with db:

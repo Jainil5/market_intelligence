@@ -6,7 +6,7 @@ from pathlib import Path
 import pandas as pd
 import streamlit as st
 
-from engine import config, database, market
+from engine import config, database, download
 from engine.text import money
 from sources import news
 
@@ -22,19 +22,36 @@ def page(title: str) -> None:
         st.warning("Demo mode: every price, headline and holding here is made up.")
     st.title(title)
     with st.sidebar:
-        if not config.is_demo() and st.button("Refresh everything", help="Fetches all prices and news. Takes minutes."):
-            refresh_all()
+        if not config.is_demo() and choose_stocks():
+            download_all()
         st.caption("Explains, never advises. Your data stays on this computer.")
 
 
-def refresh_all() -> None:
+def choose_stocks() -> bool:
+    """The Nifty 50, 100 or 500 choice. True when the user presses Download."""
+    now = database.top()
+    chosen = st.selectbox("Indian stocks to follow", database.TOPS, database.TOPS.index(now),
+                          format_func=lambda n: f"Nifty {n}",
+                          help="US stocks, crypto and anything you own or watch are always followed.")
+    if chosen != now:
+        database.set_top(chosen)
+        st.rerun()
+    return st.button("Download data", help=f"Fetches what is missing or old. The first time takes about "
+                                           f"{download.minutes(chosen)} minutes. You can stop and carry on later.")
+
+
+def download_all() -> None:
+    bar = st.progress(0.0, "Starting…")
     try:
-        with st.spinner("Fetching prices and news…"), database.job("prices") as notes:
-            notes += market.refresh_many()
+        with database.job("prices") as notes:
+            notes += download.run(lambda what, done, total: bar.progress(done / total, f"{what}: {done} of {total}"))
+            bar.progress(1.0, "News…")
             new, failures = news.refresh()
     except database.AlreadyRunning:
-        st.info("A refresh is already running.")
+        st.info("A download is already running.")
         return
+    finally:
+        bar.empty()
     st.success(f"Done. {new} new headlines and filings.")
     if problems := [*notes, *failures]:
         with st.expander(f"{len(problems)} sources had a problem"):

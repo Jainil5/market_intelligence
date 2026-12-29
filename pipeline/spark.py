@@ -31,9 +31,9 @@ def load_candles(spark: SparkSession) -> DataFrame:
     """Copy candles out of SQLite into Parquet, one folder per market, and read them with Spark."""
     with database.connect() as db:
         data = pd.read_sql_query("SELECT i.market, c.symbol, c.date, c.open, c.high, c.low, c.close, c.volume "
-                                 "FROM candles c JOIN instruments i USING (symbol) ORDER BY c.symbol, c.date", db)
+                                 "FROM candles c JOIN tracked i USING (symbol) ORDER BY c.symbol, c.date", db)
     if data.empty:
-        raise RuntimeError("No prices saved yet. Run 'mi refresh' first (or 'mi --demo refresh' for demo data).")
+        raise RuntimeError("No prices saved yet. Run 'mi download' first (or 'mi --demo download' for demo data).")
     folder = config.data_dir() / "candles.parquet"
     shutil.rmtree(folder, ignore_errors=True)
     data.to_parquet(folder, partition_cols=["market"], index=False)

@@ -31,6 +31,8 @@ INSTRUCTIONS = """Market data for Indian stocks, US stocks, Bitcoin and Ethereum
 """
 Symbol = Annotated[str, Field(description="Such as RELIANCE, AAPL or BTC", max_length=30)]
 Market = Literal["IN", "US", "CRYPTO"]
+SortBy = Literal["change_1d_pct", "change_1w_pct", "change_1mo_pct", "change_3mo_pct", "change_1y_pct", "rsi_14",
+                 "usual_daily_move_pct", "from_1y_high_pct"]
 
 
 def tool(function):
@@ -96,13 +98,17 @@ def get_market(market_code: Market):
 
 
 @tool
-def scan_market(market_code: Market, sector: str | None = None):
-    """Every instrument in a market in one table: close, percent change over 1 day to 1 year, RSI, volatility and
-    distance from the 1-year high. Use it to compare, rank or filter. Sector names come from the table itself."""
+def scan_market(market_code: Market, sector: str | None = None, sort_by: SortBy = "change_1mo_pct",
+                highest_first: bool = True, limit: Annotated[int, Field(ge=1, le=500)] = 100):
+    """A whole market in one table: close, percent change over 1 day to 1 year, RSI, volatility and distance from the
+    1-year high. Use it to compare, rank or filter. `matching` is how many there are before `limit`."""
     rows = market.table(market_code)
     if sector:
         rows = [r for r in rows if r["sector"].lower() == sector.strip().lower()]
-    return {"market": market_code, "count": len(rows), "instruments": rows}
+    known = sorted((r for r in rows if r[sort_by] is not None), key=lambda r: r[sort_by], reverse=highest_first)
+    rows = known + [r for r in rows if r[sort_by] is None]
+    return {"market": market_code, "matching": len(rows), "sectors": sorted({r["sector"] for r in rows}),
+            "instruments": rows[:limit]}
 
 
 @tool
@@ -110,14 +116,15 @@ def get_data_status():
     """What is saved on this computer and how fresh it is. Check it first when a result is empty or looks old."""
     return {
         "mode": config.mode(), "now": database.now(),
-        "prices": database.rows("""SELECT i.market, COUNT(DISTINCT i.symbol) AS listed,
+        "indian_stocks_followed": f"Nifty {database.top()}",
+        "prices": database.rows("""SELECT i.market, COUNT(DISTINCT i.symbol) AS followed,
             COUNT(DISTINCT c.symbol) AS with_prices, MIN(c.date) AS oldest, MAX(c.date) AS newest
-            FROM instruments i LEFT JOIN candles c USING (symbol) GROUP BY i.market"""),
+            FROM tracked i LEFT JOIN candles c USING (symbol) GROUP BY i.market"""),
         "news": database.rows("SELECT source, COUNT(*) AS items, MAX(published_at) AS newest "
                               "FROM news_items GROUP BY source"),
         "last_jobs": database.rows("SELECT job, status, MAX(started_at) AS started_at, finished_at "
                                    "FROM job_runs GROUP BY job"),
-        "to_update": "The user can run `mi refresh`, or keep `mi worker` running.",
+        "to_update": "The user can run `mi download`, or keep `mi worker` running.",
     }
 
 

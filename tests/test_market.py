@@ -5,7 +5,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from engine import database, indicators, market
+from engine import database, download, indicators, market
 from sources import base, crypto, news, yahoo
 from tests.conftest import day
 
@@ -105,7 +105,7 @@ def test_one_broken_source_does_not_stop_the_rest(monkeypatch):
             raise base.SourceError("down")
     monkeypatch.setattr(market, "refresh", refresh)
     monkeypatch.setattr(market, "refresh_usd_inr", lambda: None)
-    assert market.refresh_many(["TCS", "INFY"]) == ["TCS: down"]
+    assert download.prices(["TCS", "INFY"]) == ["TCS: down"]
 
 
 def test_overview_ignores_stale_symbols_and_indices(give_prices):
@@ -205,3 +205,12 @@ def test_a_filing_belongs_only_to_the_exact_company(about, symbols):
 def test_headlines_about_a_sister_company():
     assert news.match("NTPC Green Energy shares jump") == set()
     assert news.match("NTPC wins order, Nifty Midcap index slips") == {"NTPC"}
+
+
+def test_wrong_links_from_an_early_version_are_removed():
+    stamp = f"{day(1)}T10:00:00+00:00"
+    for n, name in enumerate(["NTPC Green Energy Ltd (544289)", "NTPC Ltd (532555)"]):
+        news.save([news.Item("BSE announcements", "filing", f"{name}: Results: details", f"https://example.com/{n}",
+                             stamp, symbols=("NTPC",))])
+    assert (news.drop_wrong_links(), news.drop_wrong_links()) == (1, 0)
+    assert [n["title"][:9] for n in news.latest(["NTPC"])] == ["NTPC Ltd "]

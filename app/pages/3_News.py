@@ -12,4 +12,4 @@ if items:
 elif mine:
     st.write("No saved news mentions anything you own.")
 else:
-    st.write("No news saved yet. Use “Refresh everything” in the sidebar, or run the worker.")
+    st.write("No news saved yet. Use “Download data” in the sidebar, or run the worker.")

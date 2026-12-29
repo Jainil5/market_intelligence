@@ -24,16 +24,39 @@ mi --demo app
 Use real prices (no keys needed):
 
 ```bash
+mi download --top 100  # fetch prices, company reports, filings and news
 mi app                 # screens
 mi api                 # API; docs at http://127.0.0.1:8000/docs
-mi refresh             # fetch all prices and news now
 mi pipeline            # Spark: check old forecasts, retrain if needed, make new ones
-mi worker              # does the last two for you every day, and checks alerts
+mi worker              # downloads and forecasts for you every day, and checks alerts
 ```
 
 `mi --demo` works in front of every command. Demo and real data are kept in separate folders under `data/`.
 
 **Windows:** Spark cannot easily save files on plain Windows. Run `mi pipeline` inside WSL. The rest works normally.
+
+### Choose your stocks
+
+Follow the Nifty 50, 100 or 500. The app remembers your choice, and you can change it at any time:
+
+```bash
+mi download --top 500
+```
+
+or pick it in the app's sidebar and press **Download data**.
+
+| Choice | First download, roughly |
+|---|---|
+| `--top 50` | 2 minutes |
+| `--top 100` (default) | 3 minutes |
+| `--top 500` | 10 minutes |
+
+- Prices go back 5 years. Later runs fetch only what is missing, so you can stop and carry on.
+- 30 US stocks, Bitcoin, Ethereum and anything you own, watch or have an alert on are always followed.
+- Choosing fewer stocks later deletes nothing. It only stops following the others.
+- The lists come from NSE and are kept in `sources/nifty500.csv`. NSE changes them about twice a year: run `mi lists`.
+- Downloaded data stays in `data/` on your computer. It is not put in the repo, because it is large, changes daily
+  and Yahoo's prices are for personal use.
 
 ### Connect Claude
 

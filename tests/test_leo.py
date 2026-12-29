@@ -132,7 +132,7 @@ def test_money(value, currency, shown):
 
 
 @pytest.mark.parametrize("question,agents", [
-    ("What is the weather?", []), ("How is Swiggy doing?", []),
+    ("What is the weather?", []), ("How is Ola doing?", []),
     ("What happened in the market today?", ["research", "news"]),
     ("Biggest losers?", ["research", "news"]), ("How is Nifty?", ["research", "news"])])
 def test_a_question_about_nothing_we_track_gets_a_plain_answer(question, agents):

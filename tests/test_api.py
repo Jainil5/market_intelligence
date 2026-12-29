@@ -40,7 +40,7 @@ def test_other_websites_and_computers_are_refused(api, monkeypatch):
 
 
 def test_only_one_job_at_a_time(api, monkeypatch):
-    monkeypatch.setattr("engine.market.refresh_many", lambda: ["TCS: down"])
+    monkeypatch.setattr("engine.download.prices", lambda **_: ["TCS: down"])
     run = api.post("/jobs/prices").json()["run_id"]
     assert api.get(f"/jobs/{run}").json()["detail"] == "TCS: down"
     from engine import database

@@ -55,7 +55,7 @@ def _week_changes(today: date) -> dict[str, float]:
             """SELECT symbol, (SELECT close FROM candles WHERE symbol = i.symbol AND date <= ? AND date >= ?
                                ORDER BY date DESC LIMIT 1) AS before,
                       (SELECT close FROM candles WHERE symbol = i.symbol AND date > ? ORDER BY date DESC LIMIT 1) AS now
-               FROM instruments i""", (cut, (today - timedelta(days=14)).isoformat(), cut)):
+               FROM tracked i""", (cut, (today - timedelta(days=14)).isoformat(), cut)):
         if row["before"] and row["now"]:
             found[row["symbol"]] = (row["now"] / row["before"] - 1) * 100
     return found
@@ -65,7 +65,7 @@ def morning(today: date) -> str:
     owned = {s: market.quote(s) for s in portfolio.owned_symbols()}
     changes = {s: float(q["change_pct"]) for s, q in owned.items() if q and q["change_pct"] is not None}
     lines = _portfolio(changes, "in their latest session") + _markets() + _own_news(1, 5)
-    return "\n".join(lines or ["No prices are saved yet. Run: mi refresh"])
+    return "\n".join(lines or ["No prices are saved yet. Run: mi download"])
 
 
 def weekly(today: date) -> str:
@@ -78,7 +78,7 @@ def weekly(today: date) -> str:
     record = forecasts.track_record(1)
     if record["forecasts"]:
         lines.append(f"Next-day model estimates checked so far: {record['forecasts']:,}. {record['verdict']}.")
-    return "\n".join(lines or ["No prices are saved yet. Run: mi refresh"])
+    return "\n".join(lines or ["No prices are saved yet. Run: mi download"])
 
 
 def make(kind: str, today: date | None = None) -> bool:

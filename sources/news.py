@@ -33,28 +33,35 @@ YAHOO_NEWS = "https://feeds.finance.yahoo.com/rss/2.0/headline"  # one feed per 
 
 # Short names that headlines use. A name can also be listed as "not this stock" (None).
 ALIASES = {
-    "Reliance": "RELIANCE", "Reliance Power": None, "Reliance Infra": None, "Reliance Infrastructure": None,
+    "Reliance": "RELIANCE", "Reliance Power": "RPOWER", "Reliance Infra": None, "Reliance Infrastructure": None,
     "Reliance Communications": None, "HUL": "HINDUNILVR", "L&T": "LT", "M&M": "M&M", "SBI": "SBIN",
-    "SBI Card": None, "SBI Cards": None, "SBI Mutual Fund": None, "Airtel": "BHARTIARTL", "Kotak": "KOTAKBANK",
+    "SBI Card": "SBICARD", "SBI Cards": "SBICARD", "SBI Mutual Fund": None,
+    "Airtel": "BHARTIARTL", "Kotak": "KOTAKBANK",
     "Maruti": "MARUTI", "Zomato": "ETERNAL", "IndiGo": "INDIGO", "Dr Reddy's": "DRREDDY", "Jio Financial": "JIOFIN",
     "Google": "GOOGL", "Alphabet": "GOOGL", "Amazon": "AMZN", "Facebook": "META", "JPMorgan": "JPM",
     "Disney": "DIS", "Coca-Cola": "KO", "Coca-Cola Consolidated": None, "Coca-Cola HBC": None,
     "Nvidia": "NVDA", "Meta": "META", "UnitedHealth": "UNH", "Exxon": "XOM", "ExxonMobil": "XOM",
     "Lilly": "LLY", "P&G": "PG", "Ether": "ETH", "Nifty": "NIFTY50", "Nifty 50": "NIFTY50",
-    "NTPC Green": None, "LT Foods": None, "L&T Finance": None, "L&T Technology": None, "Mahindra Finance": None,
-    "Mahindra & Mahindra Financial": None, "Reliance Industrial Infrastructure": None, "SBI Funds": None,
+    "NTPC Green": "NTPCGREEN", "LT Foods": "LTFOODS", "L&T Finance": "LTF", "L&T Technology": "LTTS",
+    "Mahindra Finance": "M&MFIN",
+    "Mahindra & Mahindra Financial": "M&MFIN", "Reliance Industrial Infrastructure": None, "SBI Funds": None,
     "Nifty Next 50": None, "Nifty Midcap": None, "Nifty Smallcap": None, "Nifty Metal": None, "Nifty Auto": None,
     "Nifty Pharma": None, "Nifty FMCG": None, "Nifty Realty": None, "Nifty Bank": None, "Nifty IT": None,
     "Bank Nifty": None,
     "S&P 500": "SP500", "Trent Boult": None,
 }
 # Symbols or names that are ordinary words, or far more often mean something else.
-NOT_ALONE = {"BSE", "IDEA", "COST", "MA", "V", "HD", "PG", "BEL", "HAL", "DIS", "Eternal", "Trent", "Titan", "Visa"}
+NOT_ALONE = {"BSE", "IDEA", "COST", "MA", "V", "HD", "PG", "BEL", "HAL", "DIS", "Eternal",
+             "ACE", "AMBER", "ATUL", "Atul", "AZAD", "BLS", "CAMS", "CLEAN", "CUB", "CUPID", "Cupid", "DOMS",
+             "FACT", "IEX", "IRB", "ITI", "MCX", "Minda", "NAVA", "NH", "REC", "RITES", "SCI", "Trident",
+             "Trent", "Titan", "Visa"}
 _SUFFIX = re.compile(
     r"[,.]?\s+(Ltd|Limited|Inc|Incorporated|Corporation|and Company|Company|& Co|Co|Index|\.com Inc)\.?$")
 
 
 def _short(name: str) -> str:
+    if name.startswith("Urban Company"):  # "Urban" alone is an ordinary word
+        return "Urban Company"
     while (shorter := _SUFFIX.sub("", name)) != name:
         name = shorter
     return name.removesuffix(".com")
@@ -68,14 +75,15 @@ def _matcher(instruments: tuple[tuple[str, str], ...]) -> tuple[re.Pattern, dict
             if alias not in NOT_ALONE:
                 names[alias] = symbol
     known = {symbol for symbol, _ in instruments}
-    names |= {alias: symbol for alias, symbol in ALIASES.items() if symbol is None or symbol in known}
+    # A name of a stock that is not followed still has to be known, or "SBI Card" would be read as "SBI".
+    names |= {alias: symbol if symbol in known else None for alias, symbol in ALIASES.items()}
     # Longest first, so "SBI Life Insurance" is never read as "SBI".
     choices = "|".join(re.escape(n) for n in sorted(names, key=len, reverse=True))
     return re.compile(rf"(?<![\w&])(?:{choices})(?![\w&])"), names
 
 
 def _listed() -> tuple[tuple[str, str], ...]:
-    return tuple((r["symbol"], r["name"]) for r in database.rows("SELECT symbol, name FROM instruments"))
+    return tuple((r["symbol"], r["name"]) for r in database.rows("SELECT symbol, name FROM tracked"))
 
 
 def match(text: str, listed: tuple[tuple[str, str], ...] | None = None) -> set[str]:
@@ -133,7 +141,7 @@ def save(items: list[Item]) -> int:
     new = 0
     listed = _listed()
     indian = {_company_key(r["name"]): r["symbol"] for r in database.rows(
-        "SELECT symbol, name FROM instruments WHERE market = 'IN' AND sector != 'Index'")}
+        "SELECT symbol, name FROM tracked WHERE market = 'IN' AND sector != 'Index'")}
     matched = [(item, set(item.symbols) or (match(item.title, listed) if item.kind == "news"
                                             else filed_by(item.about or item.title, indian))) for item in items]
     matched = [(item, symbols) for item, symbols in matched if symbols or item.kind == "news"]
@@ -146,6 +154,19 @@ def save(items: list[Item]) -> int:
             db.executemany("INSERT OR IGNORE INTO news_links SELECT id, ? FROM news_items WHERE url = ?",
                            [(s, item.url) for s in symbols])
     return new
+
+
+def drop_wrong_links() -> int:
+    """Early versions linked some BSE filings to a sister company. Returns how many such links were removed."""
+    companies = {_company_key(r["name"]): r["symbol"] for r in database.rows(
+        "SELECT symbol, name FROM instruments WHERE market = 'IN'")}
+    saved = database.rows("SELECT l.news_id, l.symbol, n.title FROM news_links l JOIN news_items n ON n.id = l.news_id "
+                          "WHERE n.source LIKE 'BSE %'")
+    wrong = [(r["news_id"], r["symbol"]) for r in saved
+             if r["symbol"] not in filed_by(r["title"].split(": ")[0], companies)]
+    with database.connect() as db:
+        db.executemany("DELETE FROM news_links WHERE news_id = ? AND symbol = ?", wrong)
+    return len(wrong)
 
 
 def _stock_news(symbol: str, name: str, ticker: str) -> list[Item]:
@@ -183,6 +204,7 @@ def refresh() -> tuple[int, list[str]]:
     """Read every feed. Returns how many items were new, and one line per feed that failed."""
     if config.is_demo():
         return 0, []
+    drop_wrong_links()
     new, failures = 0, []
     for source, kind, url in FEEDS:
         try:
@@ -193,7 +215,7 @@ def refresh() -> tuple[int, list[str]]:
         if not items:
             failures.append(f"{source}: no readable items, the feed may have changed")
         new += save(items)
-    us = database.rows("SELECT * FROM instruments WHERE market = 'US' AND sector != 'Index' ORDER BY symbol")
+    us = database.rows("SELECT * FROM tracked WHERE market = 'US' AND sector != 'Index' ORDER BY symbol")
     for source, read in ((sec_edgar.NAME, sec_edgar.filings), ("Yahoo Finance news", _stock_news)):
         more, problems = _per_stock(source, read, us)
         new += more

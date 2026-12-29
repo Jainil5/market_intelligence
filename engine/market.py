@@ -116,6 +116,16 @@ def refresh(symbol: str) -> dict | None:
     return quote(symbol)
 
 
+def is_old(symbol: str) -> bool:
+    """True if a finished trading day is missing from the end of the saved prices."""
+    code = database.instrument(symbol)["market"]
+    newest = database.rows("SELECT MAX(date) AS d FROM candles WHERE symbol = ?", (symbol.upper(),))[0]["d"]
+    expected = last_complete_day(code)
+    while code != "CRYPTO" and expected.weekday() > 4:
+        expected -= timedelta(days=1)
+    return not newest or newest < expected.isoformat()
+
+
 def fresh_quote(symbol: str, stock_wait: int = 1800) -> dict | None:
     """A quote for a screen. Fetches when ours is out of date, but never asks a source twice in quick succession."""
     info = database.instrument(symbol)
@@ -127,12 +137,8 @@ def fresh_quote(symbol: str, stock_wait: int = 1800) -> dict | None:
     if time_module.monotonic() - _last_try.get(symbol, float("-inf")) < wait:
         return have
     _last_try[symbol] = time_module.monotonic()
-    newest = database.rows("SELECT MAX(date) AS d FROM candles WHERE symbol = ?", (symbol,))[0]["d"]
-    expected = last_complete_day(market)
-    while market != "CRYPTO" and expected.weekday() > 4:
-        expected -= timedelta(days=1)
     try:
-        if not newest or newest < expected.isoformat():
+        if is_old(symbol):
             return refresh(symbol)
         if market == "CRYPTO":
             price, at, status, source = crypto.quote(symbol)
@@ -157,25 +163,6 @@ def freshen(symbols: Iterable[str]) -> None:
             refresh_usd_inr()
         except SourceError as e:
             log.warning("Could not refresh USD/INR: %s", e)
-
-
-def refresh_many(symbols: Iterable[str] | None = None) -> list[str]:
-    """Refresh symbols (default: all) and the exchange rate. Returns one line per failure."""
-    if config.is_demo():
-        from demo import seed
-        seed.load()
-        return []
-    failures = []
-    try:
-        refresh_usd_inr()
-    except SourceError as e:
-        failures.append(f"USD/INR: {e}")
-    for symbol in symbols or [r["symbol"] for r in database.rows("SELECT symbol FROM instruments ORDER BY symbol")]:
-        try:
-            refresh(symbol)
-        except SourceError as e:
-            failures.append(f"{symbol}: {e}")
-    return failures
 
 
 def refresh_usd_inr() -> None:
@@ -238,7 +225,7 @@ def overview(market: str, top: int = 5) -> dict:
              SELECT c.symbol, i.name, i.sector, c.date, c.close,
                     LAG(c.close) OVER w AS previous, LAG(c.date) OVER w AS previous_date,
                     ROW_NUMBER() OVER (PARTITION BY c.symbol ORDER BY c.date DESC) AS n
-             FROM candles c JOIN instruments i USING (symbol) WHERE i.market = ?
+             FROM candles c JOIN tracked i USING (symbol) WHERE i.market = ?
              WINDOW w AS (PARTITION BY c.symbol ORDER BY c.date))
            WHERE n = 1 AND previous IS NOT NULL""", (market,)))
     if data.empty:
@@ -265,7 +252,7 @@ def median_change(market: str, day: str, exclude: str) -> tuple[float, int] | No
     moves = pd.DataFrame(database.rows(
         """SELECT close, previous FROM (
              SELECT c.symbol, c.date, c.close, LAG(c.close) OVER (PARTITION BY c.symbol ORDER BY c.date) AS previous
-             FROM candles c JOIN instruments i USING (symbol)
+             FROM candles c JOIN tracked i USING (symbol)
              WHERE i.market = ? AND i.sector != 'Index' AND c.symbol != ? AND c.date BETWEEN date(?, '-10 day') AND ?)
            WHERE date = ? AND previous IS NOT NULL""", (market, exclude, day, day, day)))
     if moves.empty:
@@ -293,7 +280,7 @@ def table(market: str) -> list[dict]:
     with database.connect() as db:
         data = pd.read_sql_query(
             "SELECT c.symbol, i.name, i.sector, i.currency, c.date, c.high, c.close FROM candles c "
-            "JOIN instruments i USING (symbol) WHERE i.market = ? AND c.date >= ? ORDER BY c.symbol, c.date",
+            "JOIN tracked i USING (symbol) WHERE i.market = ? AND c.date >= ? ORDER BY c.symbol, c.date",
             db, params=(market, since))
     found = []
     for symbol, bars in data.groupby("symbol"):

@@ -21,7 +21,10 @@ def main() -> None:
     serve.add_argument("--host", default="127.0.0.1")
     serve.add_argument("--port", type=int, default=8000)
     commands.add_parser("worker", help="keep prices, news and forecasts up to date")
-    refresh = commands.add_parser("refresh", help="fetch prices and news now")
+    fetch = commands.add_parser("download", help="fetch whatever is missing or old: prices, company reports, news")
+    fetch.add_argument("--top", type=int, choices=database.TOPS, help="follow the Nifty 50, 100 or 500 from now on")
+    commands.add_parser("lists", help="update the Nifty 50, 100 and 500 lists from NSE")
+    refresh = commands.add_parser("refresh", help="fetch the latest price of everything, even if up to date")
     refresh.add_argument("symbols", nargs="*", help="default: everything")
     pipeline = commands.add_parser("pipeline", help="run the Spark model job")
     pipeline.add_argument("step", nargs="?", default="all", choices=["all", "check", "train", "predict"])
@@ -49,12 +52,16 @@ def main() -> None:
     elif args.command == "worker":
         from worker import main as worker
         worker.main()
+    elif args.command == "download":
+        _download(args.top)
+    elif args.command == "lists":
+        _lists()
     elif args.command == "refresh":
-        from engine import market
+        from engine import download
         from sources import news
         symbols = [database.instrument(s)["symbol"] for s in args.symbols] or None
         with database.job("prices") as notes:
-            notes += market.refresh_many(symbols)
+            notes += download.prices(symbols, everything=True, progress=_progress)
         new, failures = news.refresh()
         print(f"Prices refreshed. {new} new headlines and filings.")
         for line in [*notes, *failures]:
@@ -69,6 +76,39 @@ def main() -> None:
         from pipeline import run
         sys.argv = ["mi pipeline", args.step]
         run.main()
+
+
+def _progress(what: str, done: int, total: int) -> None:
+    print(f"\r{what}: {done} of {total}", end="\n" if done == total else "", flush=True)
+
+
+def _download(top: int | None) -> None:
+    from engine import download
+    from sources import news
+    if top:
+        database.set_top(top)
+    print(f"Following the Nifty {database.top()}, US stocks, crypto and anything you own. "
+          "You can stop with Ctrl+C and carry on later.")
+    try:
+        with database.job("prices") as notes:
+            notes += download.run(_progress)
+            print("News and filings...")
+            new, failures = news.refresh()
+    except KeyboardInterrupt:
+        sys.exit("\nStopped. Run mi download again to carry on.")
+    print(f"Done. {new} new headlines and filings. Next: mi pipeline (forecasts) or mi app (screens).")
+    for line in [*notes, *failures]:
+        print("  Problem:", line)
+
+
+def _lists() -> None:
+    from sources import nse
+    try:
+        changed = nse.update()
+    except nse.SourceError as e:
+        sys.exit(str(e))
+    print(f"Lists updated. Joined: {', '.join(changed['joined']) or 'none'}. "
+          f"Left: {', '.join(changed['left']) or 'none'}.")
 
 
 def _telegram(switch: str) -> None:

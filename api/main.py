@@ -8,6 +8,7 @@ import sys
 from collections.abc import Callable
 from datetime import datetime
 from decimal import Decimal
+from functools import partial
 from hmac import compare_digest
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
@@ -17,7 +18,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from brokers import csv_import
-from engine import alerts, config, database, forecasts, indicators, market, notify, portfolio
+from engine import alerts, config, database, download, forecasts, indicators, market, notify, portfolio
 from leo import briefs, client, draft_alert, leo
 from sources import news
 
@@ -339,11 +340,33 @@ def _run(name: str, run_id: int, work: Callable[[], list[str]]) -> None:
         notes += work()
 
 
+@app.get("/coverage", tags=["markets"])
+def get_coverage():
+    """How many of the largest Indian stocks are followed. US stocks, crypto and anything you own always are."""
+    return {"top": database.top(), "choices": database.TOPS,
+            "following": database.rows("SELECT market, COUNT(*) AS count FROM tracked GROUP BY market")}
+
+
+@app.put("/coverage", tags=["markets"])
+def set_coverage(top: Literal["50", "100", "500"]):
+    """Choose Nifty 50, 100 or 500. Then call POST /jobs/download."""
+    database.set_top(int(top))
+    return get_coverage()
+
+
+@app.post("/jobs/download", status_code=202, tags=["jobs"])
+def download_everything(tasks: BackgroundTasks):
+    """Fetch prices and company reports that are missing or old. Follow it at /jobs/{run_id}."""
+    run_id = database.start_job("prices")
+    tasks.add_task(_run, "prices", run_id, download.run)
+    return {"run_id": run_id}
+
+
 @app.post("/jobs/prices", status_code=202, tags=["jobs"])
 def refresh_prices(tasks: BackgroundTasks):
     """Fetch prices for everything. Follow it at /jobs/{run_id}."""
     run_id = database.start_job("prices")
-    tasks.add_task(_run, "prices", run_id, market.refresh_many)
+    tasks.add_task(_run, "prices", run_id, partial(download.prices, everything=True))
     return {"run_id": run_id}
 
 

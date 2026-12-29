@@ -37,7 +37,7 @@ tabs = st.tabs(list(config.MARKETS.values())[:2])
 for tab, code in zip(tabs, ("IN", "US"), strict=True):
     view = market.overview(code)
     if not view["count"]:
-        tab.write("No prices saved yet. Use “Refresh everything” in the sidebar.")
+        tab.write("No prices saved yet. Use “Download data” in the sidebar.")
         continue
     tab.caption(f"End of day {view['date']} · {view['advancers']} rose, {view['decliners']} fell")
     for column, key, label in zip(tab.columns(2), ("gainers", "losers"), ("Gains", "Falls"), strict=True):
@@ -51,4 +51,4 @@ st.subheader("Latest news")
 if latest := news.latest(limit=5):
     ui.show_news(latest)
 else:
-    st.write("No news saved yet. Use “Refresh everything” in the sidebar.")
+    st.write("No news saved yet. Use “Download data” in the sidebar.")
