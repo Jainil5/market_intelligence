@@ -1,0 +1,265 @@
+"""Prices, exchange rates, fundamentals and market-wide numbers."""
+
+import logging
+import time as time_module
+from collections.abc import Iterable
+from datetime import UTC, date, datetime, time, timedelta
+from decimal import Decimal
+from zoneinfo import ZoneInfo
+
+import pandas as pd
+
+from engine import config, database
+from sources import crypto, yahoo
+from sources.base import SourceError
+
+log = logging.getLogger(__name__)
+
+ZONES = {"IN": ZoneInfo("Asia/Kolkata"), "US": ZoneInfo("America/New_York"), "CRYPTO": UTC}
+# When a day's candle is final, with a margin for late prints. Crypto days end at midnight UTC.
+FINAL_AFTER = {"IN": time(16, 0), "US": time(16, 30)}
+LIVE_FOR = timedelta(minutes=2)
+HISTORY_DAYS = 5 * 365
+_last_try: dict[str, float] = {}
+
+
+def last_complete_day(market: str, at: datetime | None = None) -> date:
+    """The latest date whose candle can no longer change (it may still be a weekend or holiday)."""
+    local = (at or datetime.now(UTC)).astimezone(ZONES[market])
+    done = market in FINAL_AFTER and local.time() >= FINAL_AFTER[market]
+    return local.date() if done else local.date() - timedelta(days=1)
+
+
+def save_candles(symbol: str, candles: pd.DataFrame, source: str) -> int:
+    """Replace a symbol's history. Unfinished days are dropped: a half-made candle would mislead the model.
+
+    The whole history is replaced because sources restate old prices after a split.
+    """
+    market = database.instrument(symbol)["market"]
+    prices = ["open", "high", "low", "close"]
+    good = candles.dropna(subset=prices)
+    good = good[(good[prices] > 0).all(axis=1) & (good["date"] <= last_complete_day(market).isoformat())]
+    good = good.drop_duplicates("date", keep="last")
+    if good.empty:
+        raise SourceError(f"{source} returned no usable candles for {symbol}")
+    values = [(symbol, r.date, r.open, r.high, r.low, r.close, 0 if pd.isna(r.volume) else r.volume, source)
+              for r in good.itertuples()]
+    with database.connect() as db:
+        db.execute("DELETE FROM candles WHERE symbol = ? AND date >= ?", (symbol, good["date"].min()))
+        db.executemany("INSERT OR REPLACE INTO candles VALUES (?,?,?,?,?,?,?,?)", values)
+    return len(values)
+
+
+def candles(symbol: str) -> pd.DataFrame:
+    return pd.DataFrame(
+        database.rows("SELECT date,open,high,low,close,volume FROM candles WHERE symbol = ? ORDER BY date", (symbol,)),
+        columns=["date", "open", "high", "low", "close", "volume"],
+    )
+
+
+def save_quote(symbol: str, price: Decimal, at: datetime, status: str, source: str) -> None:
+    with database.connect() as db:
+        db.execute("INSERT OR REPLACE INTO quotes VALUES (?,?,?,?,?)",
+                   (symbol, str(price), at.astimezone(UTC).isoformat(timespec="seconds"), status, source))
+
+
+def quote(symbol: str) -> dict | None:
+    """The newest price we have saved, always with its time and an honest status. Never uses the network."""
+    info = database.instrument(symbol)
+    zone = ZONES[info["market"]]
+    last = database.rows("SELECT date, close, source FROM candles WHERE symbol = ? ORDER BY date DESC LIMIT 2",
+                         (info["symbol"],))
+    saved = database.rows("SELECT * FROM quotes WHERE symbol = ?", (info["symbol"],))
+    day = at = None
+    if saved:
+        at = datetime.fromisoformat(saved[0]["time"])
+        day = at.astimezone(zone).date().isoformat()
+    if saved and (not last or day > last[0]["date"]):
+        price, status, source, when = Decimal(saved[0]["price"]), saved[0]["status"], saved[0]["source"], at.isoformat()
+        if status == "live" and datetime.now(UTC) - at > LIVE_FOR:
+            status = "delayed"
+        previous = last[0] if last else None
+    elif last:
+        price, source = Decimal(str(last[0]["close"])), last[0]["source"]
+        day = when = last[0]["date"]
+        status = "end of day"
+        previous = last[1] if len(last) > 1 else None
+    else:
+        return None
+    # A close from long ago is not "yesterday", so do not call the gap today's change.
+    longest_gap = timedelta(days=1 if info["market"] == "CRYPTO" else 5)
+    if previous and date.fromisoformat(day) - date.fromisoformat(previous["date"]) > longest_gap:
+        previous = None
+    before = Decimal(str(previous["close"])) if previous else None
+    return {
+        "symbol": info["symbol"], "currency": info["currency"], "price": price, "previous_close": before,
+        "change_pct": (price / before - 1) * 100 if before else None, "date": day, "time": when,
+        "status": "demo" if source == "demo" else status, "source": source,
+    }
+
+
+def refresh(symbol: str) -> dict | None:
+    """Fetch history and the latest price for one symbol."""
+    info = database.instrument(symbol)
+    symbol = info["symbol"]
+    if config.is_demo():
+        return quote(symbol)
+    source = crypto if info["market"] == "CRYPTO" else yahoo
+    key = symbol if info["market"] == "CRYPTO" else info["yahoo"]
+    history, name = source.candles(key, HISTORY_DAYS)
+    save_candles(symbol, history, name)
+    try:
+        price, at, status, name = source.quote(key)
+        save_quote(symbol, price, at, status, name)
+    except SourceError as e:
+        log.warning("No latest price for %s: %s", symbol, e)
+    return quote(symbol)
+
+
+def fresh_quote(symbol: str) -> dict | None:
+    """A quote for a screen. Fetches when ours is out of date, but never asks a source twice in quick succession."""
+    info = database.instrument(symbol)
+    symbol, market = info["symbol"], info["market"]
+    have = quote(symbol)
+    if config.is_demo() or (have and have["status"] == "live"):
+        return have
+    wait = 20 if market == "CRYPTO" else 1800
+    if time_module.monotonic() - _last_try.get(symbol, float("-inf")) < wait:
+        return have
+    _last_try[symbol] = time_module.monotonic()
+    newest = database.rows("SELECT MAX(date) AS d FROM candles WHERE symbol = ?", (symbol,))[0]["d"]
+    expected = last_complete_day(market)
+    while market != "CRYPTO" and expected.weekday() > 4:
+        expected -= timedelta(days=1)
+    try:
+        if not newest or newest < expected.isoformat():
+            return refresh(symbol)
+        if market == "CRYPTO":
+            price, at, status, source = crypto.quote(symbol)
+        else:
+            price, at, status, source = yahoo.quote(info["yahoo"])
+        save_quote(symbol, price, at, status, source)
+    except SourceError as e:
+        log.warning("Could not refresh %s: %s", symbol, e)
+    return quote(symbol)
+
+
+def freshen(symbols: Iterable[str]) -> None:
+    """Bring the prices behind a portfolio screen up to date, including the exchange rate."""
+    for symbol in symbols:
+        fresh_quote(symbol)
+    rate = usd_inr()
+    if config.is_demo() or (rate and rate["date"] >= (datetime.now(UTC).date() - timedelta(days=1)).isoformat()):
+        return
+    if time_module.monotonic() - _last_try.get("USDINR", float("-inf")) > 1800:
+        _last_try["USDINR"] = time_module.monotonic()
+        try:
+            refresh_usd_inr()
+        except SourceError as e:
+            log.warning("Could not refresh USD/INR: %s", e)
+
+
+def refresh_many(symbols: Iterable[str] | None = None) -> list[str]:
+    """Refresh symbols (default: all) and the exchange rate. Returns one line per failure."""
+    if config.is_demo():
+        from demo import seed
+        seed.load()
+        return []
+    failures = []
+    try:
+        refresh_usd_inr()
+    except SourceError as e:
+        failures.append(f"USD/INR: {e}")
+    for symbol in symbols or [r["symbol"] for r in database.rows("SELECT symbol FROM instruments ORDER BY symbol")]:
+        try:
+            refresh(symbol)
+        except SourceError as e:
+            failures.append(f"{symbol}: {e}")
+    return failures
+
+
+def refresh_usd_inr() -> None:
+    price, at, _, source = yahoo.quote("INR=X")
+    save_usd_inr(at.date().isoformat(), price, source)
+
+
+def save_usd_inr(day: str, rate: Decimal, source: str) -> None:
+    with database.connect() as db:
+        db.execute("INSERT OR REPLACE INTO fx_rates VALUES ('USDINR',?,?,?)", (day, str(rate), source))
+
+
+def usd_inr() -> dict | None:
+    found = database.rows("SELECT date, rate, source FROM fx_rates WHERE pair='USDINR' ORDER BY date DESC LIMIT 1")
+    return {**found[0], "rate": Decimal(found[0]["rate"])} if found else None
+
+
+def fundamentals(symbol: str) -> dict:
+    """Latest value of each field, fetched at most once a day."""
+    info = database.instrument(symbol)
+    if info["market"] == "CRYPTO" or info["sector"] == "Index":
+        return {"symbol": info["symbol"], "currency": info["currency"], "fields": {}}
+    sql = """SELECT field, period_end, value, source, MAX(fetched_at) OVER () AS fetched_at FROM fundamentals
+             WHERE symbol = ? ORDER BY period_end"""
+    have = database.rows(sql, (info["symbol"],))
+    day_ago = (datetime.now(UTC) - timedelta(days=1)).isoformat()
+    attempt = f"fundamentals:{info['symbol']}"
+    waited = time_module.monotonic() - _last_try.get(attempt, float("-inf")) > 1800
+    if not config.is_demo() and waited and (not have or have[0]["fetched_at"] < day_ago):
+        _last_try[attempt] = time_module.monotonic()
+        try:
+            save_fundamentals(info["symbol"], yahoo.fundamentals(info["yahoo"]), "Yahoo Finance")
+            have = database.rows(sql, (info["symbol"],))
+        except SourceError as e:
+            log.warning("No fundamentals for %s: %s", symbol, e)
+    fields = {r["field"]: {"value": r["value"], "period_end": r["period_end"], "source": r["source"]} for r in have}
+    return {"symbol": info["symbol"], "currency": info["currency"], "fields": fields}
+
+
+def save_fundamentals(symbol: str, facts: list[tuple[str, str, float]], source: str) -> None:
+    with database.connect() as db:
+        db.executemany("INSERT OR REPLACE INTO fundamentals VALUES (?,?,?,?,?,?)",
+                       [(symbol, field, end, value, source, database.now()) for field, end, value in facts])
+
+
+def overview(market: str, top: int = 5) -> dict:
+    """Breadth, movers and sectors for one market on its latest complete day. Indices are kept separate."""
+    if market not in config.MARKETS:
+        raise ValueError(f"Market must be one of {', '.join(config.MARKETS)}")
+    data = pd.DataFrame(database.rows(
+        """SELECT symbol, name, sector, date, close, previous, previous_date FROM (
+             SELECT c.symbol, i.name, i.sector, c.date, c.close,
+                    LAG(c.close) OVER w AS previous, LAG(c.date) OVER w AS previous_date,
+                    ROW_NUMBER() OVER (PARTITION BY c.symbol ORDER BY c.date DESC) AS n
+             FROM candles c JOIN instruments i USING (symbol) WHERE i.market = ?
+             WINDOW w AS (PARTITION BY c.symbol ORDER BY c.date))
+           WHERE n = 1 AND previous IS NOT NULL""", (market,)))
+    if data.empty:
+        return {"market": market, "date": None, "count": 0}
+    day = data["date"].max()
+    data = data[data["date"] == day]  # a symbol whose data stopped must not count as today's move
+    data["change_pct"] = (data["close"] / data["previous"] - 1) * 100
+    index, stocks = data[data["sector"] == "Index"], data[data["sector"] != "Index"]
+    ranked = stocks.sort_values("change_pct", ascending=False)
+    fields = ["symbol", "name", "close", "change_pct"]
+    return {
+        "market": market, "date": day, "count": len(stocks),
+        "advancers": int((stocks["change_pct"] > 0).sum()), "decliners": int((stocks["change_pct"] < 0).sum()),
+        "median_change_pct": float(stocks["change_pct"].median()) if len(stocks) else None,
+        "indices": index[fields].to_dict("records"),
+        "gainers": ranked[ranked["change_pct"] > 0].head(top)[fields].to_dict("records"),
+        "losers": ranked[ranked["change_pct"] < 0].tail(top)[::-1][fields].to_dict("records"),
+        "sectors": stocks.groupby("sector")["change_pct"].median().sort_values(ascending=False).to_dict(),
+    }
+
+
+def median_change(market: str, day: str, exclude: str) -> tuple[float, int] | None:
+    """Median move of the other stocks in a market on one day, with how many were counted."""
+    moves = pd.DataFrame(database.rows(
+        """SELECT close, previous FROM (
+             SELECT c.symbol, c.date, c.close, LAG(c.close) OVER (PARTITION BY c.symbol ORDER BY c.date) AS previous
+             FROM candles c JOIN instruments i USING (symbol)
+             WHERE i.market = ? AND i.sector != 'Index' AND c.symbol != ? AND c.date BETWEEN date(?, '-10 day') AND ?)
+           WHERE date = ? AND previous IS NOT NULL""", (market, exclude, day, day, day)))
+    if moves.empty:
+        return None
+    return float((moves["close"] / moves["previous"] - 1).median() * 100), len(moves)

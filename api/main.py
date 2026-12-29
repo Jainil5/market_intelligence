@@ -1,0 +1,332 @@
+"""The Market Intelligence API. Runs on this computer; interactive docs are at /docs.
+
+Money is returned as text (for example "3520.50") so no precision is lost on the way.
+"""
+
+import subprocess
+import sys
+from collections.abc import Callable
+from decimal import Decimal
+from hmac import compare_digest
+from typing import Annotated, Literal
+from urllib.parse import urlsplit
+
+from fastapi import BackgroundTasks, Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field
+
+from brokers import csv_import
+from engine import config, database, forecasts, indicators, market, portfolio
+from leo import client, leo
+from sources import news
+
+LOCAL = {"127.0.0.1", "localhost", "::1"}
+MAX_UPLOAD = 5_000_000
+Market = Literal["IN", "US", "CRYPTO"]
+Limit = Annotated[int, Query(ge=1, le=500)]
+
+
+def guard(request: Request) -> None:
+    """Keep other people and other websites out of the user's portfolio."""
+    key = config.api_key()
+    if key:
+        if not compare_digest(request.headers.get("x-api-key", "").encode(), key.encode()):
+            raise HTTPException(401, "Send the right X-API-Key header")
+        return
+    # Without a key, only this computer may ask. Checking the Host and Origin names stops a web page
+    # open in the user's browser from reaching this API behind their back.
+    origin = request.headers.get("origin")
+    if request.url.hostname not in LOCAL or (origin and urlsplit(origin).hostname not in LOCAL):
+        raise HTTPException(403, "Only this computer can use the API. Set MI_API_KEY to allow others.")
+
+
+app = FastAPI(title="Market Intelligence", version="0.1.0", dependencies=[Depends(guard)],
+              description="What moved, why it moved, and what it means for what you own. Explains, never advises.")
+
+
+@app.exception_handler(database.NotFound)
+def _not_found(_: Request, e: Exception):
+    return JSONResponse({"detail": str(e)}, 404)
+
+
+@app.exception_handler(csv_import.ImportProblem)
+def _bad_import(_: Request, e: csv_import.ImportProblem):
+    return JSONResponse({"detail": "Nothing was imported", "errors": e.errors[:100]}, 422)
+
+
+@app.exception_handler(ValueError)
+def _bad_value(_: Request, e: Exception):
+    return JSONResponse({"detail": str(e)}, 422)
+
+
+@app.exception_handler(database.AlreadyRunning)
+def _busy(_: Request, e: Exception):
+    return JSONResponse({"detail": str(e)}, 409)
+
+
+def plain(value):
+    """Decimals to text: at least two decimals, at most eight."""
+    if isinstance(value, dict):
+        return {k: plain(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [plain(v) for v in value]
+    if isinstance(value, Decimal):
+        text = f"{value:.8f}".rstrip("0")
+        whole, _, part = text.partition(".")
+        return f"{whole}.{part.ljust(2, '0')}"
+    return value
+
+
+# --- Status ---
+
+@app.get("/health", tags=["status"])
+def health():
+    return {"status": "ok", "mode": config.mode(), "ai": client.status()}
+
+
+@app.get("/jobs", tags=["status"])
+def jobs(limit: Limit = 20):
+    return database.rows("SELECT * FROM job_runs ORDER BY id DESC LIMIT ?", (limit,))
+
+
+@app.get("/jobs/{run_id}", tags=["status"])
+def job(run_id: int):
+    found = database.rows("SELECT * FROM job_runs WHERE id = ?", (run_id,))
+    if not found:
+        raise database.NotFound(f"No job {run_id}")
+    return found[0]
+
+
+# --- Markets ---
+
+class NewInstrument(BaseModel):
+    symbol: str = Field(min_length=1, max_length=30)
+    name: str = Field(min_length=1, max_length=200)
+    market: Literal["IN", "US"]
+    sector: str = "Unknown"
+    yahoo: str = Field("", description="Yahoo Finance symbol, if it is not the usual one")
+
+
+@app.get("/instruments", tags=["markets"])
+def search(q: str = "", market: Market | None = None, limit: Limit = 50):
+    return database.search(q, market, limit)
+
+
+@app.post("/instruments", status_code=201, tags=["markets"])
+def add_instrument(body: NewInstrument):
+    return database.add_instrument(**body.model_dump())
+
+
+@app.get("/quotes/{symbol}", tags=["markets"])
+def quote(symbol: str):
+    found = market.fresh_quote(symbol)
+    if not found:
+        raise database.NotFound(f"No price for {symbol.upper()} yet")
+    return plain(found)
+
+
+@app.get("/candles/{symbol}", tags=["markets"])
+def candles(symbol: str, timeframe: Literal["1d", "1w", "1mo"] = "1d", with_indicators: bool = False,
+            limit: Annotated[int, Query(ge=1, le=5000)] = 500):
+    info = database.instrument(symbol)
+    market.fresh_quote(symbol)
+    bars = indicators.resample(market.candles(info["symbol"]), timeframe)
+    if with_indicators and not bars.empty:
+        bars = indicators.add_all(bars)
+    bars = bars.tail(limit).astype(object)
+    return {"symbol": info["symbol"], "currency": info["currency"], "timeframe": timeframe,
+            "candles": bars.where(bars.notna(), None).to_dict("records")}
+
+
+@app.get("/fundamentals/{symbol}", tags=["markets"])
+def fundamentals(symbol: str):
+    return market.fundamentals(symbol)
+
+
+@app.get("/markets/{code}", tags=["markets"])
+def overview(code: Market, top: Annotated[int, Query(ge=1, le=50)] = 5):
+    return market.overview(code, top)
+
+
+@app.get("/watchlists/{name}", tags=["markets"])
+def watchlist(name: str):
+    items = database.rows("SELECT symbol FROM watchlist_items WHERE watchlist = ? ORDER BY symbol", (name,))
+    return {"watchlist": name, "items": [{"symbol": i["symbol"], "quote": plain(market.quote(i["symbol"]))}
+                                         for i in items]}
+
+
+@app.put("/watchlists/{name}/{symbol}", status_code=204, tags=["markets"])
+def watch(name: str, symbol: str):
+    database.watch(name, symbol)
+
+
+@app.delete("/watchlists/{name}/{symbol}", status_code=204, tags=["markets"])
+def unwatch(name: str, symbol: str):
+    database.watch(name, symbol, on=False)
+
+
+# --- Portfolio ---
+
+class NewTransaction(BaseModel):
+    symbol: str
+    type: Literal["buy", "sell", "bonus", "split"] = "buy"
+    quantity: Decimal = Field(gt=0, description="Units. For a split: new units for each old one.")
+    price: Decimal = Field(Decimal(0), ge=0, description="Price of one unit. Not used for bonus and split.")
+    date: str = Field(description="YYYY-MM-DD", examples=["2024-03-05"])
+    account: str = "Main"
+    note: str = Field("", max_length=1000, description="Why I bought this")
+
+
+@app.get("/portfolio", tags=["portfolio"])
+def get_portfolio():
+    market.freshen(portfolio.owned_symbols())
+    return plain(portfolio.summary())
+
+
+@app.get("/portfolio/transactions", tags=["portfolio"])
+def transactions(symbol: str | None = None):
+    return portfolio.transactions(symbol and symbol.upper())
+
+
+@app.post("/portfolio/transactions", status_code=201, tags=["portfolio"])
+def add_transaction(body: NewTransaction):
+    return portfolio.add(**body.model_dump())
+
+
+@app.delete("/portfolio/transactions/{transaction_id}", status_code=204, tags=["portfolio"])
+def delete_transaction(transaction_id: int):
+    portfolio.delete(transaction_id)
+
+
+@app.post("/portfolio/import", tags=["portfolio"])
+def import_file(file: Annotated[UploadFile, File()], account: Annotated[str, Form()] = "Main",
+                dry_run: Annotated[bool, Form()] = False):
+    content = file.file.read(MAX_UPLOAD + 1)
+    if len(content) > MAX_UPLOAD:
+        raise HTTPException(413, "The file is too large (limit 5 MB)")
+    return csv_import.load(content, file.filename or "", account, dry_run)
+
+
+# --- News ---
+
+@app.get("/news", tags=["news"])
+def get_news(symbol: str | None = None, mine: bool = False, limit: Limit = 50):
+    symbols = [database.instrument(symbol)["symbol"]] if symbol else None
+    if mine:
+        owned = portfolio.owned_symbols()
+        symbols = [s for s in symbols if s in owned] if symbols else owned
+    return news.latest(symbols, limit=limit)
+
+
+# --- Forecasts ---
+
+@app.get("/forecasts/track-record", tags=["forecasts"])
+def track_record(symbol: str | None = None):
+    """Was the model right? 'live' is real use. 'backtest' is the test on days the model never saw."""
+    if symbol:
+        symbol = database.instrument(symbol)["symbol"]
+    return {kind: [forecasts.track_record(h, kind, symbol) for h in forecasts.HORIZONS]
+            for kind in ("live", "backtest")}
+
+
+@app.get("/forecasts/models", tags=["forecasts"])
+def models():
+    return forecasts.models()
+
+
+@app.get("/forecasts/{symbol}", tags=["forecasts"])
+def forecast(symbol: str):
+    return {"symbol": symbol.upper(), "forecasts": forecasts.latest(symbol)}
+
+
+@app.get("/forecasts/{symbol}/history", tags=["forecasts"])
+def forecast_history(symbol: str, kind: Literal["live", "backtest"] = "live", limit: Limit = 100):
+    return forecasts.history(symbol, kind, limit)
+
+
+# --- Leo and the agents ---
+
+class Question(BaseModel):
+    question: str = Field(min_length=2, max_length=500)
+    symbol: str | None = Field(None, description="What the user is looking at now")
+
+
+@app.post("/leo/ask", tags=["leo"])
+def ask(body: Question):
+    return leo.ask(body.question, body.symbol)
+
+
+@app.get("/leo/why/{symbol}", tags=["leo"])
+def why(symbol: str):
+    return leo.why_moved(symbol)
+
+
+@app.get("/leo/chart/{symbol}", tags=["leo"])
+def chart(symbol: str):
+    return leo.explain_chart(symbol)
+
+
+@app.get("/leo/analysis/{symbol}", tags=["leo"])
+def analysis(symbol: str):
+    return leo.analyse(symbol)
+
+
+@app.get("/leo/portfolio", tags=["leo"])
+def portfolio_today():
+    market.freshen(portfolio.owned_symbols())
+    return leo.portfolio_today()
+
+
+@app.get("/agents/data/{symbol}", tags=["agents"])
+def data_agent(symbol: str):
+    agent = leo.data
+    return [e for part in (agent.price, agent.chart, agent.fundamentals, agent.forecast) for e in part(symbol)]
+
+
+@app.get("/agents/news/{symbol}", tags=["agents"])
+def news_agent(symbol: str, days: Annotated[int, Query(ge=1, le=90)] = 7, limit: Limit = 20):
+    return leo.news.recent([database.instrument(symbol)["symbol"]], days, limit)
+
+
+@app.get("/agents/research/{code}", tags=["agents"])
+def research_agent(code: Market):
+    return leo.research.market(code)
+
+
+# --- Jobs ---
+
+def _run(name: str, run_id: int, work: Callable[[], list[str]]) -> None:
+    with database.job(name, run_id) as notes:
+        notes += work()
+
+
+@app.post("/jobs/prices", status_code=202, tags=["jobs"])
+def refresh_prices(tasks: BackgroundTasks):
+    """Fetch prices for everything. Follow it at /jobs/{run_id}."""
+    run_id = database.start_job("prices")
+    tasks.add_task(_run, "prices", run_id, market.refresh_many)
+    return {"run_id": run_id}
+
+
+@app.post("/jobs/news", status_code=202, tags=["jobs"])
+def refresh_news(tasks: BackgroundTasks):
+    def work() -> list[str]:
+        new, failures = news.refresh()
+        return [f"{new} new items", *failures]
+    run_id = database.start_job("news")
+    tasks.add_task(_run, "news", run_id, work)
+    return {"run_id": run_id}
+
+
+@app.post("/jobs/pipeline", status_code=202, tags=["jobs"])
+def run_pipeline(tasks: BackgroundTasks, step: Literal["all", "check", "train", "predict"] = "all"):
+    """Run the Spark pipeline in its own process, so a heavy job can never take the API down."""
+    run_id = database.start_job("pipeline")
+
+    def work():
+        done = subprocess.run([sys.executable, "-m", "pipeline.run", step, "--run-id", str(run_id)],
+                              cwd=config.ROOT, capture_output=True, text=True)
+        if job(run_id)["status"] == "running":  # it died before it could report
+            database.finish_job(run_id, "failed", done.stderr or f"Stopped with code {done.returncode}")
+    tasks.add_task(work)
+    return {"run_id": run_id}

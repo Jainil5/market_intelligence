@@ -1,0 +1,6 @@
+[server]
+# Your portfolio is on these screens, so only this computer can open them.
+address = "127.0.0.1"
+
+[browser]
+gatherUsageStats = false

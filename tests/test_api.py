@@ -1,82 +1,64 @@
-from datetime import date
-from unittest.mock import MagicMock, patch
-
+import pytest
 from fastapi.testclient import TestClient
 
-import main
+from api.main import app
+from engine import config
 
 
-def test_health_without_supabase():
-    with patch("data_manager.services.health.check_supabase", return_value={"ok": False, "detail": "down"}):
-        client = TestClient(main.app)
-        response = client.get("/health")
-    assert response.status_code == 200
-    body = response.json()
-    assert body["status"] == "degraded"
-    assert body["checks"]["api_key_configured"] is True
-    assert body["version"] == "1.4.0"
+@pytest.fixture
+def api():
+    return TestClient(app, base_url="http://127.0.0.1")
 
 
-def test_update_prices_requires_api_key():
-    client = TestClient(main.app)
-    response = client.post("/update/prices", json={})
-    assert response.status_code == 401
+def test_add_a_holding_and_see_the_profit(api, give_prices):
+    for price, date in ((3000, "2024-01-01"), (3400, "2024-02-01")):
+        body = {"symbol": "RELIANCE", "quantity": 10, "price": price, "date": date}
+        assert api.post("/portfolio/transactions", json=body).status_code == 201
+    give_prices("RELIANCE", [3500, 3520])
+    result = api.get("/portfolio").json()
+    assert result["holdings"][0]["average_price"] == "3200.00"
+    assert (result["total"]["paper_profit"], result["total"]["paper_profit_pct"]) == ("6400.00", "10.00")
+    assert result["holdings"][0]["price_status"] == "end of day"
 
 
-def test_backfill_requires_date():
-    client = TestClient(main.app)
-    response = client.post(
-        "/backfill/prices",
-        json={"stock_id": "STK001"},
-        headers={"x-api-key": "test-secret-key"},
-    )
-    assert response.status_code == 422
+def test_errors_are_clear(api):
+    assert api.get("/quotes/NOPE").status_code == 404
+    sale = {"symbol": "TCS", "type": "sell", "quantity": 1, "price": 1, "date": "2024-01-01"}
+    r = api.post("/portfolio/transactions", json=sale)
+    assert r.status_code == 422 and "Cannot sell" in r.json()["detail"]
+    r = api.post("/portfolio/import", files={"file": ("a.csv", b"symbol,quantity,price,date\nNOPE,1,1,2024-01-01")})
+    assert r.status_code == 422 and "Row 2" in r.json()["errors"][0]
 
 
-def test_update_prices_with_backfill():
-    fake_result = {
-        "stock_id": "STK001",
-        "status": "updated",
-        "rows_upserted": 3,
-        "fetch_from": "2024-01-01",
-        "latest_trade_date": "2024-01-05",
-        "fundamentals_updated": False,
-        "prediction_updated": False,
-    }
-    with patch("data_manager.routes.jobs.using_demo_market", return_value=False), patch(
-        "data_manager.routes.jobs.update_one_stock", return_value=fake_result
-    ) as mock_update, patch(
-        "data_manager.routes.jobs._attach_job",
-        side_effect=lambda _name, result: result,
-    ):
-        client = TestClient(main.app)
-        response = client.post(
-            "/update/prices",
-            json={"stock_id": "STK001", "backfill_from": "2024-01-01"},
-            headers={"x-api-key": "test-secret-key"},
-        )
-    assert response.status_code == 200
-    mock_update.assert_called_once_with(
-        "STK001",
-        include_fundamentals=False,
-        backfill_from=date(2024, 1, 1),
-    )
+def test_other_websites_and_computers_are_refused(api, monkeypatch):
+    assert api.get("/portfolio", headers={"Origin": "https://evil.example"}).status_code == 403
+    assert api.get("/portfolio", headers={"Host": "evil.example"}).status_code == 403
+    assert api.get("/portfolio", headers={"Origin": "http://localhost:3000"}).status_code == 200
+    monkeypatch.setenv("MI_API_KEY", "secret")
+    assert api.get("/portfolio").status_code == 401
+    assert api.get("/portfolio", headers={"Host": "my-laptop", "X-API-Key": "secret"}).status_code == 200
 
 
-def test_news_providers_respect_env(monkeypatch):
-    monkeypatch.setenv("NEWS_PROVIDERS", "custom")
-    mock_sb = MagicMock()
-    mock_sb.table.return_value.select.return_value.eq.return_value.execute.return_value.data = [
-        {"stock_id": "STK001", "symbol": "RELIANCE", "company_name": "Reliance", "active": True}
-    ]
-    custom_fetcher = MagicMock(return_value=[{"headline": "Custom", "source_url": "https://example.com/a"}])
-    with patch("data_manager.services.news_updater.get_supabase", return_value=mock_sb), patch(
-        "data_manager.services.news_updater._load_external_fetcher",
-        return_value=custom_fetcher,
-    ), patch("data_manager.services.news_updater.fetch_google_news") as mock_google:
-        from data_manager.services.news_updater import update_news_for_all_stocks
+def test_only_one_job_at_a_time(api, monkeypatch):
+    monkeypatch.setattr("engine.market.refresh_many", lambda: ["TCS: down"])
+    run = api.post("/jobs/prices").json()["run_id"]
+    assert api.get(f"/jobs/{run}").json()["detail"] == "TCS: down"
+    from engine import database
+    database.start_job("news")
+    assert api.post("/jobs/news").status_code == 409
 
-        result = update_news_for_all_stocks(stock_id="STK001")
-    mock_google.assert_not_called()
-    custom_fetcher.assert_called_once_with("STK001")
-    assert result["articles_submitted"] == 1
+
+def test_watchlist(api):
+    assert api.put("/watchlists/main/M&M").status_code == 204
+    assert api.get("/watchlists/main").json()["items"] == [{"symbol": "M&M", "quote": None}]
+    assert api.delete("/watchlists/main/M&M").status_code == 204
+    assert api.get("/watchlists/main").json()["items"] == []
+
+
+@pytest.mark.parametrize("mode", ["demo", "live"])
+def test_every_page_opens_without_internet(monkeypatch, mode):
+    from streamlit.testing.v1 import AppTest
+    monkeypatch.setenv("MI_MODE", mode)
+    for page in [config.ROOT / "app" / "Home.py", *sorted((config.ROOT / "app" / "pages").glob("*.py"))]:
+        ran = AppTest.from_file(str(page), default_timeout=60).run()
+        assert not ran.exception, page.name

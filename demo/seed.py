@@ -1,0 +1,87 @@
+"""Made-up prices, news and holdings, so every screen works offline. Nothing here is real market data."""
+
+import zlib
+from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
+
+import numpy as np
+import pandas as pd
+
+from engine import config, database, market, portfolio
+
+START = date(2023, 1, 2)
+PRICES = {  # rough starting price, daily volatility
+    "BTC": (30000, .028), "ETH": (2000, .035), "NIFTY50": (18000, .006), "SP500": (4000, .007),
+    "RELIANCE": (2400, .015), "TCS": (3300, .013), "HDFCBANK": (1600, .013), "INFY": (1500, .016),
+    "ITC": (400, .012), "SBIN": (600, .017), "TITAN": (2600, .016), "SUNPHARMA": (1000, .014),
+    "TATASTEEL": (120, .021), "MARUTI": (9000, .014), "LT": (2200, .015), "BHARTIARTL": (800, .014),
+    "AAPL": (150, .015), "MSFT": (280, .015), "NVDA": (300, .030), "AMZN": (110, .020),
+    "GOOGL": (100, .018), "TSLA": (200, .035), "JPM": (140, .014), "KO": (60, .009),
+}
+HOLDINGS = [
+    ("RELIANCE", "buy", 10, 300, "Largest company in the index"), ("RELIANCE", "buy", 10, 120, ""),
+    ("TCS", "buy", 8, 400, "Steady dividends"), ("TCS", "sell", 3, 60, ""),
+    ("HDFCBANK", "buy", 25, 250, ""), ("AAPL", "buy", 6, 200, "I use their products"),
+    ("BTC", "buy", "0.05", 350, "Small bet on crypto"),
+]
+
+
+def path(symbol: str, through: date) -> pd.DataFrame:
+    """A random walk from START. The same seed always gives the same prices, so a later `through` only adds days."""
+    info = database.instrument(symbol)
+    start_price, vol = PRICES[symbol]
+    days = pd.date_range(START, through, freq="D" if info["market"] == "CRYPTO" else "B")
+    shared = np.random.default_rng(zlib.crc32(info["market"].encode())).standard_normal(len(days))
+    own = np.random.default_rng(zlib.crc32(symbol.encode())).standard_normal((len(days), 4))
+    is_index = info["sector"] == "Index"
+    move = vol * (shared if is_index else .5 * shared + .866 * own[:, 0]) + .0003
+    close = start_price * np.exp(np.cumsum(move))
+    open_ = np.r_[start_price, close[:-1]] * np.exp(vol * .2 * own[:, 1])
+    return pd.DataFrame({
+        "date": days.strftime("%Y-%m-%d"), "open": open_, "close": close,
+        "high": np.maximum(open_, close) * (1 + vol * .4 * np.abs(own[:, 2])),
+        "low": np.minimum(open_, close) * (1 - vol * .4 * np.abs(own[:, 3])),
+        "volume": 0.0 if is_index else 1e6 * np.exp(.25 * own[:, 1] + .3 * np.abs(move) / vol),
+    }).round({"open": 2, "high": 2, "low": 2, "close": 2, "volume": 0})
+
+
+def load(through: date | None = None) -> None:
+    """Fill or extend the demo database. Safe to run again."""
+    if not config.is_demo():
+        raise RuntimeError("Demo data can only be loaded in demo mode")
+    through = through or datetime.now(UTC).date() - timedelta(days=1)
+    for symbol in PRICES:
+        market.save_candles(symbol, path(symbol, through), "demo")
+    market.save_usd_inr(through.isoformat(), Decimal("85.00"), "demo")
+    for symbol, scale in (("RELIANCE", 1e12), ("TCS", 2.4e12), ("AAPL", 3.9e11)):
+        end = f"{through.year - 1}-03-31"
+        market.save_fundamentals(symbol, [("revenue", end, 1.0 * scale), ("net_income", end, .1 * scale),
+                                          ("pe_ratio", through.isoformat(), 24.5)], "demo")
+    _news(through)
+    if not portfolio.transactions():
+        _holdings(through)
+
+
+def _holdings(through: date) -> None:
+    for symbol, kind, quantity, days_ago, note in HOLDINGS:
+        prices = path(symbol, through)
+        bar = prices[prices["date"] <= (through - timedelta(days=days_ago)).isoformat()].iloc[-1]
+        portfolio.add(symbol=symbol, type=kind, quantity=quantity, price=bar["close"], date=bar["date"],
+                      source="demo", note=note)
+
+
+def _news(through: date) -> None:
+    from sources import news
+
+    items = []
+    for symbol, title, kind in [
+        ("RELIANCE", "Demo filing: Reliance Industries announces outcome of board meeting", "filing"),
+        ("RELIANCE", "Demo news: Reliance Industries reports quarterly results", "news"),
+        ("TCS", "Demo news: Tata Consultancy Services signs a multi-year contract", "news"),
+        ("AAPL", "Demo news: Apple shows new products at its yearly event", "news"),
+        ("BTC", "Demo news: Bitcoin trading activity picks up", "news"),
+    ]:
+        day = path(symbol, through)["date"].iloc[-1]
+        items.append(news.Item("Demo", kind, title, f"https://example.com/demo/{symbol}/{kind}/{day}",
+                               f"{day}T06:00:00+00:00"))
+    news.save(items)

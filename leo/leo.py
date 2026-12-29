@@ -1,0 +1,180 @@
+"""Leo, the lead agent. Asks the data, news and research agents for facts, then has the local AI explain them.
+
+Python decides which agents to ask and how strong the evidence is. The AI only turns evidence into sentences,
+and its answer is shown only if it passes leo/checks.py. Without the AI, the evidence itself is the answer.
+"""
+
+import json
+import re
+
+from engine import config, database, market, portfolio
+from engine.evidence import Evidence, as_dicts, number
+from leo import checks, client, prompts
+from leo.agents import DataAgent, NewsAgent, ResearchAgent, money, moved
+from sources import news as news_source
+
+NO_REASON = "No clear reason found."
+NO_ADVICE = "I can't tell you whether to buy, sell or keep anything, but here are the facts."
+
+data, news, research = DataAgent(), NewsAgent(), ResearchAgent()
+
+
+def _explain(question: str, evidence: list[Evidence], length: str = "two or three") -> tuple[str, str]:
+    """(text, who wrote it). Two tries, then plain evidence."""
+    issues: list[str] = []
+    for _ in range(2):
+        answer = client.write(prompts.SYSTEM.format(length=length), prompts.user(question, evidence, issues))
+        if answer is None:
+            break
+        issues = checks.problems(answer, evidence)
+        if not issues:
+            return answer, "ai"
+    return " ".join(f"{e.text} [{e.id}]" for e in evidence), "evidence only"
+
+
+def _answer(question: str, evidence: list[Evidence], strength: str | None = None, length: str = "two or three",
+            empty: str = "I have no saved data about that yet. Refresh prices and news, then ask again.") -> dict:
+    if not evidence:
+        return {"text": empty, "strength": strength, "written_by": "evidence only", "evidence": []}
+    number(evidence)
+    text, author = _explain(question, evidence, length)
+    return {"text": text, "strength": strength, "written_by": author, "evidence": as_dicts(evidence)}
+
+
+def why_moved(symbol: str) -> dict:
+    """Why did it move? With a strength label worked out in Python."""
+    info = database.instrument(symbol)
+    symbol = info["symbol"]
+    move = data.move(symbol)
+    if not move:
+        return {"symbol": symbol, **_answer("", [], "Unclear")}
+    facts, stories = data.price(symbol), news.around(symbol, move["date"])
+    strength, reason = _strength(move, stories)
+    if strength == "Unclear":
+        number(facts)
+        result = {"text": f"{NO_REASON} " + " ".join(f"{e.text} [{e.id}]" for e in facts),
+                  "strength": strength, "written_by": "evidence only", "evidence": as_dicts(facts)}
+    else:
+        result = _answer(f"Why did {info['name']} move on {move['date']}?", facts + stories, strength)
+    with database.connect() as db:
+        db.execute("INSERT INTO explanations (symbol,date,text,strength,evidence,created_at) VALUES (?,?,?,?,?,?)",
+                   (symbol, move["date"], result["text"], strength, json.dumps(result["evidence"]), database.now()))
+    return {"symbol": symbol, "date": move["date"], "strength_reason": reason, **result}
+
+
+def _strength(move: dict, stories: list[Evidence]) -> tuple[str, str]:
+    """How well the evidence fits the move. Never a percentage: we do not have that precision."""
+    unusual = (move["times_usual"] or 0) >= 1.5
+    busy = (move["volume_ratio"] or 0) >= 1.5
+    filing = any(s.kind == "filing" for s in stories)
+    group = move["market_change_pct"]
+    if stories and unusual and busy and (filing or len({s.source for s in stories}) > 1):
+        return "Strong", "An unusual move on heavy volume, with a filing or several sources at the same time."
+    if stories and unusual:
+        return "Likely", "An unusual move, with news about it at the same time."
+    # At least half the move, in the same direction, and big enough to matter.
+    if (group is not None and move["market_count"] >= 5 and abs(group) >= 0.5
+            and group * move["change_pct"] > 0 and abs(group) >= abs(move["change_pct"]) / 2):
+        return "Likely", "Most of its market moved the same way that day."
+    if stories:
+        return "Unclear", "There was news, but the move was within the normal daily range."
+    return "Unclear", "No filing or news was found around the move."
+
+
+def explain_chart(symbol: str) -> dict:
+    info = database.instrument(symbol)
+    market.fresh_quote(info["symbol"])
+    return {"symbol": info["symbol"], **_answer(f"Explain the chart of {info['name']} in simple words.",
+                                                data.chart(info["symbol"]), length="three or four")}
+
+
+def analyse(symbol: str) -> dict:
+    """Trend, levels, volume, news and risk, plus fundamentals and the model's estimate."""
+    info = database.instrument(symbol)
+    s = info["symbol"]
+    evidence = data.price(s) + data.chart(s) + data.fundamentals(s) + news.recent([s], limit=4) + data.forecast(s)
+    return {"symbol": s, **_answer(f"Walk through {info['name']}: trend, levels, volume, news and risk.",
+                                   evidence, length="five or six")}
+
+
+def portfolio_today() -> dict:
+    """Why is my portfolio up or down today?"""
+    summary = portfolio.summary()
+    held = [h for h in summary["holdings"] if h["value_inr"] is not None and h["today_change"] is not None]
+    if not held:
+        return _answer("", [], empty="There are no priced holdings yet.")
+    rate = {"INR": 1, "USD": summary["usd_inr"]["rate"] if summary["usd_inr"] else None}
+    change = lambda h: h["today_change"] * rate[h["currency"]]  # noqa: E731
+    total = summary["total"]["today_change"]
+    word = "gained" if total > 0 else "lost" if total < 0 else "changed by"
+    evidence = [Evidence("portfolio", f"The portfolio {word} {money(abs(total), 'INR')} in the latest session. "
+                         f"It is worth {money(summary['total']['value'], 'INR')}.", "Your holdings")]
+    for h in sorted(held, key=lambda h: -abs(change(h)))[:3]:
+        quote = market.quote(h["symbol"])
+        amount = change(h)
+        part = "added" if amount > 0 else "took away" if amount < 0 else "changed it by"
+        evidence.append(Evidence("portfolio", f"{h['name']} {moved(quote['change_pct'])} and {part} "
+                                 f"{money(abs(amount), 'INR')}.", quote["source"], quote["time"], symbol=h["symbol"]))
+        evidence += news.around(h["symbol"], quote["date"], limit=2)
+    return _answer("Why did my portfolio change today?", evidence, length="three or four")
+
+
+# --- Chat ---
+
+_MINE = re.compile(r"\b(?:my|portfolio|holdings?|i own|do i have)\b", re.I)
+_MARKET = {"IN": r"\b(?:india\w*|nifty|sensex|nse|bse)\b", "US": r"\b(?:us|usa|america\w*|wall street|s&p|nasdaq)\b",
+           "CRYPTO": r"\bcrypto\w*\b"}
+_FORECAST = re.compile(r"\b(?:predict\w*|forecast\w*|estimate|tomorrow|next week|will it|going to)\b", re.I)
+_WHY = re.compile(r"\bwhy\b", re.I)
+_ADVICE = re.compile(r"\b(?:should i|buy|sell|hold|invest in|worth it|recommend\w*)\b", re.I)
+_COMMON_WORDS = {"IDEA", "COST", "TITAN", "TRENT", "ETERNAL", "BEL", "HAL", "BSE", "META", "DIS", "IOC", "ENRIN"}
+
+
+def find_symbols(question: str) -> list[str]:
+    """Symbols a question mentions, in any letter case, as long as they are not everyday words."""
+    found = set(news_source.match(question))
+    typed = set(re.findall(r"[A-Z0-9&-]+", question.upper()))
+    exact = set(re.findall(r"[A-Z0-9&-]+", question))
+    for row in database.rows("SELECT symbol, name FROM instruments"):
+        symbol, first = row["symbol"], news_source._short(row["name"])
+        if (symbol in exact and len(symbol) > 1 or
+                symbol in typed and len(symbol) > 2 and symbol not in _COMMON_WORDS or
+                len(first) > 4 and re.search(rf"\b{re.escape(first)}\b", question, re.I)):
+            found.add(symbol)
+    if "reliance" in question.lower():
+        found.add("RELIANCE")
+    return sorted(found)
+
+
+def ask(question: str, symbol: str | None = None) -> dict:
+    """Answer one question. `symbol` is what the user is looking at, used when they do not name one."""
+    symbols = find_symbols(question)
+    indices = {r["symbol"]: r["market"] for r in database.rows("SELECT * FROM instruments WHERE sector = 'Index'")}
+    markets = [code for code, words in _MARKET.items() if re.search(words, question, re.I)
+               and (code != "US" or re.search(r"\b(?:US|USA|America|Wall Street|S&P|Nasdaq)", question))]
+    stocks = [s for s in symbols if s not in indices]
+    if not symbols and symbol and not markets and not _MINE.search(question):
+        stocks = [database.instrument(symbol)["symbol"]]
+
+    if stocks:
+        used, evidence = ["data", "news"], []
+        if len(stocks) == 1 and _WHY.search(question) and not _FORECAST.search(question):
+            result = why_moved(stocks[0])
+        else:
+            for s in stocks[:3]:
+                evidence += data.price(s) + news.recent([s], limit=3)
+                if len(stocks) == 1:
+                    evidence += data.chart(s) + data.fundamentals(s)
+                if _FORECAST.search(question):
+                    evidence += data.forecast(s)
+            result = _answer(question, evidence, length="three or four")
+    elif _MINE.search(question):
+        used, result = ["data", "news"], portfolio_today()
+    else:
+        used, evidence = ["research", "news"], []
+        codes = markets or sorted({indices[s] for s in symbols}) or list(config.MARKETS)
+        for code in codes:
+            evidence += research.market(code)
+        result = _answer(question, evidence + news.about_markets(codes), length="three or four")
+    return {"question": question, "agents": used, "symbols": stocks,
+            "note": NO_ADVICE if _ADVICE.search(question) else None, **result}

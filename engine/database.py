@@ -1,0 +1,179 @@
+"""One local SQLite file. Money is stored as text so no precision is lost."""
+
+import csv
+import sqlite3
+from collections.abc import Iterator
+from contextlib import contextmanager
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+from engine import config
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS instruments (
+  symbol TEXT PRIMARY KEY, name TEXT NOT NULL, market TEXT NOT NULL,
+  currency TEXT NOT NULL, sector TEXT NOT NULL, yahoo TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS transactions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, symbol TEXT NOT NULL REFERENCES instruments(symbol),
+  type TEXT NOT NULL CHECK (type IN ('buy','sell','bonus','split')),
+  quantity TEXT NOT NULL, price TEXT NOT NULL, date TEXT NOT NULL,
+  account TEXT NOT NULL, source TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', fingerprint TEXT UNIQUE);
+CREATE TABLE IF NOT EXISTS candles (
+  symbol TEXT NOT NULL REFERENCES instruments(symbol), date TEXT NOT NULL,
+  open REAL NOT NULL, high REAL NOT NULL, low REAL NOT NULL, close REAL NOT NULL, volume REAL NOT NULL,
+  source TEXT NOT NULL, PRIMARY KEY (symbol, date)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS quotes (
+  symbol TEXT PRIMARY KEY REFERENCES instruments(symbol), price TEXT NOT NULL,
+  time TEXT NOT NULL, status TEXT NOT NULL, source TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS fx_rates (
+  pair TEXT NOT NULL, date TEXT NOT NULL, rate TEXT NOT NULL, source TEXT NOT NULL, PRIMARY KEY (pair, date));
+CREATE TABLE IF NOT EXISTS fundamentals (
+  symbol TEXT NOT NULL REFERENCES instruments(symbol), field TEXT NOT NULL, period_end TEXT NOT NULL,
+  value REAL NOT NULL, source TEXT NOT NULL, fetched_at TEXT NOT NULL, PRIMARY KEY (symbol, field, period_end));
+CREATE TABLE IF NOT EXISTS watchlist_items (
+  watchlist TEXT NOT NULL, symbol TEXT NOT NULL REFERENCES instruments(symbol), PRIMARY KEY (watchlist, symbol));
+CREATE TABLE IF NOT EXISTS news_items (
+  id INTEGER PRIMARY KEY, source TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('filing','news')),
+  title TEXT NOT NULL, url TEXT NOT NULL UNIQUE, published_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS news_links (
+  news_id INTEGER NOT NULL REFERENCES news_items(id), symbol TEXT NOT NULL REFERENCES instruments(symbol),
+  PRIMARY KEY (news_id, symbol));
+CREATE TABLE IF NOT EXISTS explanations (
+  id INTEGER PRIMARY KEY, symbol TEXT NOT NULL, date TEXT NOT NULL, text TEXT NOT NULL,
+  strength TEXT NOT NULL, evidence TEXT NOT NULL, created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS models (
+  version TEXT PRIMARY KEY, horizon INTEGER NOT NULL, algorithm TEXT NOT NULL, trained_at TEXT NOT NULL,
+  trained_through TEXT NOT NULL, metrics TEXT NOT NULL, active INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS predictions (
+  id INTEGER PRIMARY KEY, symbol TEXT NOT NULL REFERENCES instruments(symbol),
+  kind TEXT NOT NULL CHECK (kind IN ('live','backtest')), horizon INTEGER NOT NULL, as_of TEXT NOT NULL,
+  base_price REAL NOT NULL, predicted_price REAL NOT NULL, low REAL NOT NULL, high REAL NOT NULL,
+  model_version TEXT NOT NULL, created_at TEXT NOT NULL,
+  actual_date TEXT, actual_price REAL, checked_at TEXT, UNIQUE (symbol, kind, horizon, as_of));
+CREATE TABLE IF NOT EXISTS job_runs (
+  id INTEGER PRIMARY KEY, job TEXT NOT NULL, status TEXT NOT NULL, started_at TEXT NOT NULL,
+  finished_at TEXT, detail TEXT NOT NULL DEFAULT '');
+CREATE UNIQUE INDEX IF NOT EXISTS one_running_job ON job_runs(job) WHERE status = 'running';
+CREATE INDEX IF NOT EXISTS news_by_time ON news_items(published_at);
+"""
+
+_ready: set[Path] = set()
+
+
+class NotFound(LookupError):
+    """The thing asked for does not exist."""
+
+
+def now() -> str:
+    return datetime.now(UTC).isoformat(timespec="seconds")
+
+
+def path() -> Path:
+    return config.data_dir() / "market_intelligence.db"
+
+
+@contextmanager
+def connect() -> Iterator[sqlite3.Connection]:
+    """Commits if the block succeeds, rolls back if it fails."""
+    file = path()
+    db = sqlite3.connect(file, timeout=30)
+    try:
+        db.row_factory = sqlite3.Row
+        db.execute("PRAGMA foreign_keys = ON")
+        if file not in _ready:
+            db.execute("PRAGMA journal_mode = WAL")
+            db.executescript(SCHEMA)
+            with open(config.ROOT / "sources" / "universe.csv", newline="", encoding="utf-8") as f:
+                db.executemany(
+                    "INSERT OR IGNORE INTO instruments VALUES (:symbol,:name,:market,:currency,:sector,:yahoo)",
+                    list(csv.DictReader(f)),
+                )
+            db.commit()
+            _ready.add(file)
+        with db:
+            yield db
+    finally:
+        db.close()
+
+
+def rows(sql: str, args: tuple | dict = ()) -> list[dict]:
+    with connect() as db:
+        return [dict(r) for r in db.execute(sql, args)]
+
+
+def instrument(symbol: str) -> dict:
+    found = rows("SELECT * FROM instruments WHERE symbol = ?", (symbol.strip().upper(),))
+    if not found:
+        raise NotFound(f"Unknown symbol {symbol.strip().upper()!r}. Search first, or add it as an instrument.")
+    return found[0]
+
+
+def search(query: str = "", market: str | None = None, limit: int = 50) -> list[dict]:
+    q = query.strip().replace("\\", "\\\\").replace("%", r"\%").replace("_", r"\_")
+    return rows(
+        r"""SELECT * FROM instruments
+            WHERE (symbol LIKE :like ESCAPE '\' OR name LIKE :like ESCAPE '\')
+              AND (:market IS NULL OR market = :market)
+            ORDER BY symbol = :exact DESC, symbol LIKE :start ESCAPE '\' DESC, symbol LIMIT :limit""",
+        {"like": f"%{q}%", "start": f"{q}%", "exact": query.strip().upper(), "market": market, "limit": limit},
+    )
+
+
+def add_instrument(symbol: str, name: str, market: str, sector: str = "Unknown", yahoo: str = "") -> dict:
+    symbol = symbol.strip().upper()
+    if market not in ("IN", "US"):
+        raise ValueError("New instruments must be in market IN or US")
+    if not symbol or not name.strip():
+        raise ValueError("Symbol and name are required")
+    row = (symbol, name.strip(), market, "INR" if market == "IN" else "USD", sector,
+           yahoo.strip() or (f"{symbol}.NS" if market == "IN" else symbol))
+    with connect() as db:
+        if db.execute("INSERT OR IGNORE INTO instruments VALUES (?,?,?,?,?,?)", row).rowcount == 0:
+            raise ValueError(f"{symbol} already exists")
+    return instrument(symbol)
+
+
+def watch(watchlist: str, symbol: str, on: bool = True) -> None:
+    symbol = instrument(symbol)["symbol"]
+    sql = ("INSERT OR IGNORE INTO watchlist_items VALUES (?,?)" if on
+           else "DELETE FROM watchlist_items WHERE watchlist = ? AND symbol = ?")
+    with connect() as db:
+        db.execute(sql, (watchlist, symbol))
+
+
+# --- Job log: one run of each job at a time, across the API, the worker and the command line ---
+
+class AlreadyRunning(RuntimeError):
+    pass
+
+
+def start_job(job: str) -> int:
+    # A run this old was killed before it could report back.
+    cutoff = (datetime.now(UTC) - timedelta(hours=2)).isoformat(timespec="seconds")
+    with connect() as db:
+        db.execute("UPDATE job_runs SET status='failed', finished_at=?, detail='Stopped before finishing' "
+                   "WHERE status='running' AND started_at < ?", (now(), cutoff))
+        try:
+            return db.execute("INSERT INTO job_runs (job, status, started_at) VALUES (?, 'running', ?)",
+                              (job, now())).lastrowid
+        except sqlite3.IntegrityError as e:
+            raise AlreadyRunning(f"{job} is already running") from e
+
+
+def finish_job(run_id: int, status: str, detail: str = "") -> None:
+    with connect() as db:
+        db.execute("UPDATE job_runs SET status=?, finished_at=?, detail=? WHERE id=?",
+                   (status, now(), detail[-2000:], run_id))
+
+
+@contextmanager
+def job(name: str, run_id: int | None = None) -> Iterator[list[str]]:
+    """Log a job. Lines appended to the yielded list become the run's detail."""
+    run_id = run_id or start_job(name)
+    notes: list[str] = []
+    try:
+        yield notes
+    except BaseException as e:
+        finish_job(run_id, "failed", "\n".join([*notes, f"{type(e).__name__}: {e}"]))
+        raise
+    finish_job(run_id, "done", "\n".join(notes))

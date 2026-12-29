@@ -1,0 +1,49 @@
+"""Checks on everything the AI writes, before anyone sees it."""
+
+import re
+
+from engine.evidence import Evidence
+
+_CITE = re.compile(r"\[(E\d+)\]")
+_NUMBER = re.compile(r"\d[\d,]*(?:\.\d+)?")
+# Facts such as "your buy price" or "a sell-off" are fine. Telling someone what to do is not.
+_ALLOWED = re.compile(r"\b(?:sell-?offs?|buy price|buying price|buybacks?|buy-backs?|holdings?)\b", re.I)
+_ADVICE = re.compile(
+    r"\b(?:buy|buying|sell|selling|hold on|hold (?:it|this|the|your|on to|onto)|should hold|recommend\w*|"
+    r"(?:price|profit) targets?|target price|stop[- ]loss|accumulate|book profits?|good entry|entry point|"
+    r"go (?:long|short)|you should|undervalued|overvalued|guaranteed?)\b", re.I)
+
+
+def _numbers(text: str) -> list[str]:
+    return [n.replace(",", "") for n in _NUMBER.findall(text)]
+
+
+def _supported(number: str, facts: list[str]) -> bool:
+    """True if a fact is this number, or rounds to it."""
+    places = len(number.partition(".")[2])
+    return any(abs(float(number) - float(f)) <= 0.5 * 10 ** -places + 1e-9 if places < len(f.partition(".")[2])
+               else float(number) == float(f) for f in facts)
+
+
+def problems(answer: str, evidence: list[Evidence]) -> list[str]:
+    """Reasons to reject an answer. Empty means it passed."""
+    found = []
+    if not answer.strip():
+        return ["The answer was empty"]
+    known = {e.id: e for e in evidence}
+    cited = set(_CITE.findall(answer))
+    if not cited:
+        found.append("No evidence was cited")
+    if unknown := sorted(cited - known.keys()):
+        found.append(f"Cited evidence that does not exist: {', '.join(unknown)}")
+    if re.search(r"https?://|www\.", answer):
+        found.append("Contains a web address; cite evidence labels only")
+    facts = [n for e in evidence for n in _numbers(e.text)]
+    body = _CITE.sub("", answer)
+    if invented := sorted({n for n in _numbers(body) if not _supported(n, facts)}):
+        found.append(f"Numbers that are not in the evidence: {', '.join(invented)}")
+    if advice := _ADVICE.search(_ALLOWED.sub("", body)):
+        found.append(f"Sounds like advice: {advice.group()!r}")
+    if len(answer) > 1800:
+        found.append("Too long")
+    return found
