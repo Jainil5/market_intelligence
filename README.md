@@ -18,22 +18,46 @@ pip install -e .
 Try it with made-up data, no internet needed:
 
 ```bash
-mi --demo app
+mi --demo start
 ```
 
 Use real prices (no keys needed):
 
 ```bash
 mi download --top 100  # fetch prices, company reports, filings and news
+mi start               # the app, the API and the daily worker together. Ctrl+C stops all three
+```
+
+`mi start` opens the app in your browser, at http://127.0.0.1:8501. You can also run the parts one by one:
+
+```bash
 mi app                 # screens
 mi api                 # API; docs at http://127.0.0.1:8000/docs
-mi pipeline            # Spark: check old forecasts, retrain if needed, make new ones
 mi worker              # downloads and forecasts for you every day, and checks alerts
+mi pipeline            # Spark: check old forecasts, retrain if needed, make new ones
 ```
 
 `mi --demo` works in front of every command. Demo and real data are kept in separate folders under `data/`.
 
 **Windows:** Spark cannot easily save files on plain Windows. Run `mi pipeline` inside WSL. The rest works normally.
+
+### The app
+
+| Tab | What is in it |
+|---|---|
+| Today | Your profit against the Nifty 50, markets, biggest moves, watchlist, news about what you own |
+| Portfolio | Holdings, return against the Nifty 50, dividends, trades, adding and importing |
+| Stock | Chart, why it moved, company numbers, dividends, news, forecast |
+| Compare | Up to five stocks, indices or coins on one chart, and whether they move together |
+| Screener | Stocks that match your filters |
+| News | Headlines and filings, filtered by what you own, what you watch or market |
+| Ask Leo | Questions in plain words |
+| Forecasts | Model estimates and how often they were right |
+| Alerts | Alerts, morning briefs and weekly reports |
+| Data | Which stocks to follow, downloads, what is running, connections |
+
+The app and the API use the same engine and the same database, so they always show the same numbers. The app does not
+need the API to be running.
 
 ### Choose your stocks
 
@@ -43,7 +67,7 @@ Follow the Nifty 50, 100 or 500. The app remembers your choice, and you can chan
 mi download --top 500
 ```
 
-or pick it in the app's sidebar and press **Download data**.
+or pick it on the app's **Data** tab and press **Download data**.
 
 | Choice | First download, roughly |
 |---|---|
@@ -61,7 +85,7 @@ or pick it in the app's sidebar and press **Download data**.
 ### Find stocks with the screener
 
 Open **Screener** in the app. Filter Indian or US stocks by company numbers (market value, PE, price to book, profit
-margin, return on equity, growth, debt) and by price (change over a day to a year, distance from the yearly high or
+margin, return on equity, growth, debt, dividend yield) and by price (change over a day to a year, distance from the yearly high or
 low, 50-day average, RSI, volume). Start from an example, or add your own filters. You can open a match on the chart
 or save the list as CSV. The API has it at `POST /screener`, and Claude can use it through the connector.
 
@@ -100,13 +124,9 @@ on this computer (Claude Desktop and Claude Code), not with claude.ai in a brows
 
 ### Alerts and briefs
 
-Create alerts on the Alerts page, by form or by typing "Tell me when Reliance goes above 3000". Then keep this running:
+Create alerts on the Alerts page, by form or by typing "Tell me when Reliance goes above 3000". Then keep `mi start` (or `mi worker`) running.
 
-```bash
-mi worker
-```
-
-It checks alerts every minute, and writes a morning brief at 08:00 and a weekly report on Saturday at 09:00 (Indian
+The worker checks alerts every minute, and writes a morning brief at 08:00 and a weekly report on Saturday at 09:00 (Indian
 time). Each alert fires once, then waits for the value to move back before it can fire again. Alerts stop while the
 laptop sleeps, and stock prices can be about 15 minutes late.
 
@@ -211,11 +231,11 @@ The verdict always compares the model with the simplest guess, "the price will n
 
 ## Compare your return with the Nifty 50
 
-The Portfolio page shows your return a year (XIRR) next to the Nifty 50. Each time you bought, the same rupees go into
+**Portfolio**, then **Against the Nifty 50**, shows your return a year (XIRR) next to the index, day by day and by stock. Each time you bought, the same rupees go into
 the index at that day's close. When you sold, that index holding is sold too.
 
 It needs your buy dates. In Zerodha Console, open **Reports**, then **Tradebook**, and download **Equity** as CSV. One
-file covers at most a year, so download every year. On the Portfolio page, add all the files together under
+file covers at most a year, so download every year. On the **Add or import** tab, add all the files together under
 **Import CSV or Excel**, check the list, and save.
 
 - The tradebook has no splits or bonus shares, so they are added from Yahoo's list.
@@ -223,7 +243,10 @@ file covers at most a year, so download every year. On the Portfolio page, add a
   left out, and the page says why. Usually an IPO, a transfer or an older file is missing.
 - Trades take the place of the holding loaded from Zerodha, so nothing is counted twice.
 - Importing again later only adds what is new.
-- Dividends are left out on both sides. So are your brokerage and taxes.
+- Dividends are counted on both sides, before tax. Yours are worked out from Yahoo's list and the shares you held before
+  each ex-dividend date, and count as cash. The Nifty 50's are put back into the index, measured by a real index fund
+  (Nifty BeES), whose small yearly fee is therefore included.
+- If dividends cannot be looked up, the page says so. Your brokerage and taxes are left out.
 - A return a year is only shown once your first trade is a year old, and your money has been in for six months on
   average.
 
@@ -245,7 +268,7 @@ file covers at most a year, so download every year. On the Portfolio page, add a
 
 ## Not built yet
 
-- Angel One sync, comparison charts
+- Angel One sync
 - Market Detective, backtesting, chart replay
 
 ## Development
@@ -260,4 +283,4 @@ pytest -m spark          # under a minute, needs Java
 ```
 
 `app/static/lightweight-charts.js` is TradingView Lightweight Charts, under the Apache 2.0 licence. Keep its credit
-visible.
+visible. The font in the same folder is Anek Latin, under the SIL Open Font License.

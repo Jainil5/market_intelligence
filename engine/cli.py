@@ -6,6 +6,7 @@ import json
 import os
 import secrets
 import shlex
+import socket
 import subprocess
 import sys
 
@@ -16,7 +17,8 @@ def main() -> None:
     parser = argparse.ArgumentParser(prog="mi", description="Market Intelligence")
     parser.add_argument("--demo", action="store_true", help="use made-up data; no network needed")
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("app", help="open the screens")
+    commands.add_parser("start", help="open the screens, and run the API and the daily worker with them")
+    commands.add_parser("app", help="open only the screens")
     serve = commands.add_parser("api", help="start the API")
     serve.add_argument("--host", default="127.0.0.1")
     serve.add_argument("--port", type=int, default=8000)
@@ -42,8 +44,9 @@ def main() -> None:
         seed.load()
 
     if args.command == "app":
-        sys.exit(subprocess.call([sys.executable, "-m", "streamlit", "run", str(config.ROOT / "app" / "Home.py")],
-                                 cwd=config.ROOT))
+        sys.exit(_app())
+    elif args.command == "start":
+        sys.exit(_start())
     elif args.command == "api":
         if args.host not in ("127.0.0.1", "localhost", "::1") and not config.api_key():
             sys.exit("Set MI_API_KEY before opening the API to other computers. It can show your portfolio.")
@@ -76,6 +79,39 @@ def main() -> None:
         from pipeline import run
         sys.argv = ["mi pipeline", args.step]
         run.main()
+
+
+def _app() -> int:
+    return subprocess.call([sys.executable, "-m", "streamlit", "run", str(config.ROOT / "app" / "Home.py")],
+                           cwd=config.ROOT)
+
+
+def _start() -> int:
+    """The app in front, the API and worker behind it. They stop when the app stops."""
+    behind = {"api": [sys.executable, "-m", "uvicorn", "api.main:app", "--host", "127.0.0.1", "--port", "8000"]}
+    if not config.is_demo():  # made-up prices need no downloads
+        behind["worker"] = [sys.executable, "-m", "worker.main"]
+    with socket.socket() as test:
+        if test.connect_ex(("127.0.0.1", 8000)) == 0:
+            print("Something already uses port 8000, so the API is not started again.")
+            del behind["api"]
+    running = []
+    try:
+        for name, command in behind.items():
+            with open(config.data_dir() / f"{name}.log", "w", encoding="utf-8") as log:
+                running.append(subprocess.Popen(command, cwd=config.ROOT, stdout=log, stderr=log))
+        print(f"Started: app, {', '.join(behind)}. Press Ctrl+C to stop. Their logs are in {config.data_dir()}.")
+        return _app()
+    except KeyboardInterrupt:
+        return 0
+    finally:
+        for process in running:
+            process.terminate()
+        for process in running:
+            try:
+                process.wait(10)
+            except subprocess.TimeoutExpired:
+                process.kill()
 
 
 def _progress(what: str, done: int, total: int) -> None:
@@ -160,9 +196,8 @@ def _zerodha(switch: str) -> None:
 
 
 def _connect() -> None:
-    server = {"command": sys.executable, "args": ["-m", "connector.main"], "env": {"MI_MODE": config.mode()}}
-    if folder := os.environ.get("MI_DATA_DIR"):
-        server["env"]["MI_DATA_DIR"] = os.path.abspath(folder)
+    from connector.setup import server as details
+    server = details()
     print("Claude Desktop: Settings > Developer > Edit Config, add this, then restart Claude:\n")
     print(json.dumps({"mcpServers": {"market-intelligence": server}}, indent=2))
     print("\nClaude Code: run this\n")

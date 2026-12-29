@@ -2,7 +2,7 @@ import pandas as pd
 import streamlit as st
 
 from app import ui
-from engine import database, forecasts
+from engine import database, forecasts, jobs
 
 ui.page("Forecasts")
 st.write("A model estimates each price 1 and 5 trading days ahead. Every estimate is saved, never edited, and "
@@ -41,4 +41,11 @@ if latest:
         "Real price": ui.money(p["actual_price"], p["currency"]) if p["actual_price"] else "not yet",
     } for p in latest]), hide_index=True)
 else:
-    st.info("No estimates yet. Run `mi pipeline` in a terminal after refreshing prices.")
+    st.info("No estimates yet. Download prices on the Data tab first, then press the button below.")
+if st.button("Check old forecasts and make new ones"):
+    try:
+        jobs.start_forecasts()
+    except database.AlreadyRunning:
+        st.info("Forecasts are already being made.")
+    else:
+        st.success("Started. It takes a few minutes and needs Java 17 or newer. The Data tab shows when it is done.")

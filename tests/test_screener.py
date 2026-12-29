@@ -8,7 +8,7 @@ from engine import database, download, market, screener
 from sources import yahoo
 from tests.conftest import day
 
-PAGE = Path(__file__).parent.parent / "app" / "pages" / "7_Screener.py"
+PAGE = Path(__file__).parent.parent / "app" / "pages" / "screener_page.py"
 END = f"{date.today().year - 1}-03-31"
 BEFORE = f"{date.today().year - 2}-03-31"
 
@@ -48,6 +48,14 @@ def test_the_numbers(stocks):
     assert rows["ITC"]["pe_ratio"] is None and rows["ITC"]["return_on_equity_pct"] == -10
     assert rows["HDFCBANK"]["debt_to_equity"] is None and rows["HDFCBANK"]["pe_ratio"] == 20
     assert rows["INFY"]["market_cap"] is None and rows["INFY"]["change_1d_pct"] == 0
+
+
+def test_dividend_yield(stocks):
+    market.save_actions("TCS", day(400), [(day(380), "dividend", 9.0), (day(200), "dividend", 6.0),
+                                          (day(100), "split", 2.0), (day(50), "dividend", 1.0)], "test")
+    market.save_actions("ITC", day(400), [], "test")
+    rows = {r["symbol"]: r["dividend_yield_pct"] for r in screener.table("IN")}
+    assert (rows["TCS"], rows["ITC"], rows["INFY"]) == (4, 0, None)  # 6 on an old share is 3 on a new one
 
 
 def test_filters(stocks):

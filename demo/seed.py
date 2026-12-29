@@ -51,6 +51,16 @@ def load(through: date | None = None) -> None:
     through = through or datetime.now(UTC).date() - timedelta(days=1)
     for symbol in PRICES:
         market.save_candles(symbol, path(symbol, through), "demo")
+    fund = path("NIFTY50", through)
+    grown = .01 * 1.000045 ** np.arange(len(fund))  # an index fund keeps its dividends
+    for column in ("open", "high", "low", "close"):
+        fund[column] = (fund[column] * grown).round(4)
+    market.save_candles("NIFTYBEES", fund, "demo")
+    for symbol in PRICES:
+        paid = {"RELIANCE": 12.0, "TCS": 45.0, "HDFCBANK": 20.0, "ITC": 14.0, "AAPL": 1.0}.get(symbol)
+        market.save_actions(symbol, START.isoformat(), [
+            (f"{year}-06-20", "dividend", paid) for year in range(START.year, through.year + 1)
+            if paid and f"{year}-06-20" <= through.isoformat()], "demo")
     with database.connect() as db:
         db.executemany("INSERT OR REPLACE INTO fx_rates VALUES ('USDINR',?,'85.00','demo')",
                        [(d.date().isoformat(),) for d in pd.date_range(START, through)])

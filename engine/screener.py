@@ -1,5 +1,6 @@
 """Filter a whole market by price, trend and company numbers. It lists what matches and does not judge it."""
 
+import math
 from dataclasses import dataclass
 from datetime import date, timedelta
 
@@ -22,6 +23,7 @@ FIELDS = {
     "profit_margin_pct": Field("Profit margin", "Net profit out of each 100 of revenue, last full year"),
     "return_on_equity_pct": Field("Return on equity", "Net profit as a share of net worth, last full year"),
     "revenue_growth_pct": Field("Revenue growth", "Last full year against the year before"),
+    "dividend_yield_pct": Field("Dividend yield", "Dividends of the past 365 days, out of each 100 of price"),
     "debt_to_equity": Field("Debt to equity", "Total debt to net worth. Empty for banks and other finance companies, "
                                               "where debt is their raw material", "x"),
     "change_1d_pct": Field("Change, 1 day", "Close against the close before"),
@@ -40,6 +42,7 @@ EXAMPLES = {
     "Near its 1-year high": {"from_1y_high_pct": (-5, None)},
     "Far below its 1-year high": {"from_1y_high_pct": (None, -30)},
     "Profitable, with little debt": {"return_on_equity_pct": (15, None), "debt_to_equity": (None, 0.5)},
+    "Pays a dividend above 3%": {"dividend_yield_pct": (3, None)},
     "Growing, with a PE under 25": {"revenue_growth_pct": (15, None), "pe_ratio": (None, 25)},
     "Unusual volume in the latest session": {"volume_vs_usual": (2, None)},
 }
@@ -77,11 +80,27 @@ def _company_numbers(code: str) -> dict[str, dict]:
     return found
 
 
+def _dividends(code: str) -> dict[str, float]:
+    """Paid on one of today's shares over the past year. Zero if we looked and found none."""
+    since = (date.today() - timedelta(days=365)).isoformat()
+    found = dict.fromkeys((r["symbol"] for r in database.rows(
+        "SELECT symbol FROM actions_checked JOIN tracked USING (symbol) WHERE market = ? AND since <= ?",
+        (code, since))), 0.0)
+    recent = database.rows("SELECT * FROM actions WHERE date > ?", (since,))
+    splits = [r for r in recent if r["kind"] == "split"]
+    for r in recent:
+        if r["kind"] == "dividend" and r["symbol"] in found:
+            later = math.prod(s["value"] for s in splits if s["symbol"] == r["symbol"] and s["date"] > r["date"])
+            found[r["symbol"]] += r["value"] / later
+    return found
+
+
 def table(code: str) -> list[dict]:
     """Every followed stock in a market with all the fields. A number we do not have is None, never a guess."""
     if code not in config.MARKETS:
         raise ValueError(f"Market must be one of {', '.join(config.MARKETS)}")
     prices, companies, rows = market.table(code), _company_numbers(code), []
+    paid = _dividends(code)
     if not prices:
         return []
     # A share that stopped trading must not be compared with today's prices.
@@ -95,6 +114,8 @@ def table(code: str) -> list[dict]:
         for name, base in (("pe_ratio", "profit"), ("price_to_book", "worth")):
             if value and (c.get(base) or 0) > 0:
                 numbers[name] = value / c[base]
+        if r["symbol"] in paid:
+            numbers["dividend_yield_pct"] = paid[r["symbol"]] / r["close"] * 100
         rows.append({**{k: r[k] for k in ("symbol", "name", "sector", "currency", "date", "close")},
                      "report": c.get("report"),
                      **{f: None if numbers.get(f) is None else round(numbers[f], 2) for f in FIELDS}})

@@ -91,3 +91,13 @@ def test_returns_and_tradebook(api, monkeypatch):
     assert not [t for t in api.get("/portfolio/transactions").json() if t["symbol"] == "ITC"]
     api.post("/portfolio/tradebook", files=file, data={"dry_run": "false"})
     assert [t for t in api.get("/portfolio/transactions").json() if t["symbol"] == "ITC"]
+
+
+def test_dividends_history_and_compare(api, give_prices, monkeypatch):
+    monkeypatch.setenv("MI_MODE", "demo")
+    from demo import seed
+    seed.load()
+    assert float(api.get("/portfolio/dividends").json()["total"]) > 0
+    assert api.get("/portfolio/history").json()["days"][-1]["yours"] > 0
+    assert api.get("/dividends/tcs").json()["dividends"][0]["amount"] == 45
+    assert len(api.get("/compare?symbols=TCS&symbols=BTC").json()["lines"]) == 2

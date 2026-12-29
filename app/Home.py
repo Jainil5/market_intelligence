@@ -1,54 +1,23 @@
-import pandas as pd
+"""Starts the app and holds its tabs. Each tab is one file in app/pages."""
+
 import streamlit as st
 
-from app import ui
-from engine import config, database, market, portfolio
-from sources import news
+from engine import config
 
-ui.page("Home")
-owned = portfolio.owned_symbols()
-with st.spinner("Checking prices…"):
-    market.freshen([*owned, "BTC", "ETH"])
+st.set_page_config(page_title="Market Intelligence", page_icon="📈", layout="wide")
+if config.is_demo():
+    st.caption("Demo mode: every price, headline and holding here is made up.")
 
-if portfolio.transactions():
-    total = (summary := portfolio.summary())["total"]
-    a, b, c = st.columns(3)
-    a.metric("Portfolio value", ui.money(total["value"], "INR", 0))
-    b.metric("Change in the latest session", ui.signed(total["today_change"], places=0))
-    c.metric("Paper profit", ui.signed(total["paper_profit"], places=0), ui.pct(total["paper_profit_pct"]))
-    if summary["not_in_total"]:
-        st.warning("Not fully counted: " + "; ".join(f"{m['symbol']} ({m['reason']})" for m in summary["not_in_total"]))
-else:
-    st.info("Add your first holding on the Portfolio page. Bitcoin and Ethereum prices work straight away.")
-
-st.subheader("Crypto")
-for column, symbol in zip(st.columns(2), ("BTC", "ETH"), strict=True):
-    quote = market.quote(symbol)
-    name = database.instrument(symbol)["name"]
-    if quote:
-        column.metric(name, ui.money(quote["price"], "USD"), ui.pct(quote["change_pct"]))
-        column.caption(f"{quote['status'].capitalize()} · {ui.when(quote)} · {quote['source']}")
-    else:
-        column.metric(name, "No price yet")
-        column.caption("The price source could not be reached.")
-
-st.subheader("Biggest moves")
-tabs = st.tabs(list(config.MARKETS.values())[:2])
-for tab, code in zip(tabs, ("IN", "US"), strict=True):
-    view = market.overview(code)
-    if not view["count"]:
-        tab.write("No prices saved yet. Use “Download data” in the sidebar.")
-        continue
-    tab.caption(f"End of day {view['date']} · {view['advancers']} rose, {view['decliners']} fell")
-    for column, key, label in zip(tab.columns(2), ("gainers", "losers"), ("Gains", "Falls"), strict=True):
-        rows = pd.DataFrame(view[key], columns=["name", "close", "change_pct"])
-        rows["change_pct"] = rows["change_pct"].map(ui.pct)
-        column.markdown(f"**{label}**")
-        column.dataframe(rows, hide_index=True, column_config={
-            "name": "Name", "close": st.column_config.NumberColumn("Close", format="%.2f"), "change_pct": "Change"})
-
-st.subheader("Latest news")
-if latest := news.latest(limit=5):
-    ui.show_news(latest)
-else:
-    st.write("No news saved yet. Use “Download data” in the sidebar.")
+st.navigation([
+    st.Page("pages/today.py", title="Today", icon=":material/today:", default=True),
+    # Zerodha sends the user back to /Portfolio after a login, so this address must not change.
+    st.Page("pages/portfolio.py", title="Portfolio", icon=":material/account_balance_wallet:", url_path="Portfolio"),
+    st.Page("pages/stock.py", title="Stock", icon=":material/candlestick_chart:", url_path="stock"),
+    st.Page("pages/compare_page.py", title="Compare", icon=":material/ssid_chart:", url_path="compare"),
+    st.Page("pages/screener_page.py", title="Screener", icon=":material/filter_alt:", url_path="screener"),
+    st.Page("pages/news_page.py", title="News", icon=":material/newspaper:", url_path="news"),
+    st.Page("pages/ask_leo.py", title="Ask Leo", icon=":material/forum:", url_path="leo"),
+    st.Page("pages/forecasts_page.py", title="Forecasts", icon=":material/query_stats:", url_path="forecasts"),
+    st.Page("pages/alerts_page.py", title="Alerts", icon=":material/notifications:", url_path="alerts"),
+    st.Page("pages/data.py", title="Data", icon=":material/database:", url_path="data"),
+], position="top").run()

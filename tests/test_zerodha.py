@@ -11,7 +11,7 @@ from streamlit.testing.v1 import AppTest
 from brokers import zerodha
 from engine import database, market, portfolio
 
-PAGE = Path(__file__).parent.parent / "app" / "pages" / "1_Portfolio.py"
+PAGE = Path(__file__).parent.parent / "app" / "pages" / "portfolio.py"
 
 
 def holding(symbol, quantity, price, t1=0, exchange="NSE", **more):

@@ -33,3 +33,4 @@ BTC,Bitcoin,CRYPTO,USD,Crypto,BTC-USD
 ETH,Ethereum,CRYPTO,USD,Crypto,ETH-USD
 NIFTY50,Nifty 50 Index,IN,INR,Index,^NSEI
 SP500,S&P 500 Index,US,USD,Index,^GSPC
+NIFTYBEES,Nippon India Nifty 50 BeES (index fund),IN,INR,Index,NIFTYBEES.NS

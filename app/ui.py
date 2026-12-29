@@ -1,8 +1,10 @@
 """Pieces shared by the screens."""
 
+import base64
 import json
 from pathlib import Path
 
+import altair as alt
 import pandas as pd
 import streamlit as st
 
@@ -13,34 +15,28 @@ from sources import news
 LIBRARY = Path(__file__).parent / "static" / "lightweight-charts.js"
 
 
+WATCHLIST = "main"
+PLAIN = "#6b7a99"  # for anything that is neither the user's money nor the Nifty 50
+YOURS, NIFTY = 0, 1  # places in PALETTE: marigold is always the user's money, indigo is always the Nifty 50
+PALETTE = {"light": ["#b87a00", "#4050c8", "#1a9c7b", "#7b3fa0", "#e0567a"],  # checked for colour blindness
+           "dark": ["#c98500", "#6f7ff0", "#1a9c7b", "#9a66e0", "#e0567a"]}
+
+
+def theme() -> str:
+    return "dark" if st.context.theme.type == "dark" else "light"
+
+
 def page(title: str) -> None:
-    st.set_page_config(page_title=f"{title} · Market Intelligence", page_icon="📈", layout="wide")
     if config.is_demo():
         from demo import seed
         if not database.rows("SELECT 1 FROM candles LIMIT 1"):
             seed.load()
-        st.warning("Demo mode: every price, headline and holding here is made up.")
+    st.html("<style>.stMainBlockContainer {padding-top: 4.5rem}</style>")  # Streamlit leaves a big gap here
     st.title(title)
-    with st.sidebar:
-        if not config.is_demo() and choose_stocks():
-            download_all()
-        st.caption("Explains, never advises. Your data stays on this computer.")
-
-
-def choose_stocks() -> bool:
-    """The Nifty 50, 100 or 500 choice. True when the user presses Download."""
-    now = database.top()
-    chosen = st.selectbox("Indian stocks to follow", database.TOPS, database.TOPS.index(now),
-                          format_func=lambda n: f"Nifty {n}",
-                          help="US stocks, crypto and anything you own or watch are always followed.")
-    if chosen != now:
-        database.set_top(chosen)
-        st.rerun()
-    return st.button("Download data", help=f"Fetches what is missing or old. The first time takes about "
-                                           f"{download.minutes(chosen)} minutes. You can stop and carry on later.")
 
 
 def download_all() -> None:
+    """Fetch whatever is missing or old, with a progress bar."""
     bar = st.progress(0.0, "Starting…")
     try:
         with database.job("prices") as notes:
@@ -54,8 +50,13 @@ def download_all() -> None:
         bar.empty()
     st.success(f"Done. {new} new headlines and filings.")
     if problems := [*notes, *failures]:
-        with st.expander(f"{len(problems)} sources had a problem"):
+        with st.expander(f"Sources with a problem: {len(problems)}"):
             st.text("\n".join(problems))
+
+
+def open_stock(symbol: str) -> None:
+    st.session_state["symbol"] = symbol
+    st.switch_page("pages/stock.py")
 
 
 def signed(value, currency: str = "INR", places: int = 2) -> str:
@@ -93,9 +94,11 @@ def text(value: str) -> str:
 def show_news(items: list[dict]) -> None:
     for n in items:
         about = f" · {', '.join(n['symbols'])}" if n.get("symbols") else ""
-        st.markdown(f"**{text(n['title'])}**")
+        # The address is ours to trust only as a link, so anything that could end the link early is encoded.
+        address = n["url"].replace("(", "%28").replace(")", "%29").replace(" ", "%20").replace(">", "%3E")
+        st.markdown(f"[{text(n['title'])}]({address})" if address.startswith(("https://", "http://"))
+                    else text(n["title"]))
         st.caption(f"{text(n['source'])} · {n['published_at'][:16].replace('T', ' ')} UTC{text(about)}")
-        st.link_button("Open original", n["url"])
 
 
 def show_answer(answer: dict) -> None:
@@ -115,10 +118,87 @@ def show_answer(answer: dict) -> None:
                             f"{text((e['time'] or '')[:16].replace('T', ' '))}]{link}")
 
 
+@st.cache_resource
+def _font() -> str:
+    """The app's font for inside a chart, which cannot reach the files of the page around it."""
+    faces = (("anek-latin.woff2", "U+0000-00FF"), ("anek-latin-ext.woff2", "U+20B9"))  # the second has the rupee sign
+    css = ""
+    for name, letters in faces:
+        data = base64.b64encode((LIBRARY.parent / name).read_bytes()).decode()
+        css += (f"@font-face{{font-family:'Anek Latin';font-weight:100 800;unicode-range:{letters};"
+                f"src:url(data:font/woff2;base64,{data})}}")
+    return css
+
+
+def bar_chart(rows: list[dict], x: str, y: str, *, color: str = PLAIN, number: str = ",.0f") -> None:
+    """One measure as columns, with the value on hover."""
+    # A name with a dot or bracket means something else to the chart library, so it gets plain ones.
+    data = pd.DataFrame([{"x": str(r[x]), "y": float(r[y])} for r in rows])
+    st.altair_chart(alt.Chart(data).mark_bar(cornerRadiusEnd=4, size=26, color=color).encode(
+        x=alt.X("x:N", title=None, axis=alt.Axis(labelAngle=0)),
+        y=alt.Y("y:Q", title=None, axis=alt.Axis(format=number, tickCount=4)),
+        tooltip=[alt.Tooltip("x:N", title=x), alt.Tooltip("y:Q", title=y, format=number)],
+    ).properties(height=220), width="stretch")
+
+
+def line_chart(lines: list[dict], *, unit: str, height: int = 340) -> None:
+    """Lines by day. Each is {name, color, points: [(date, value)], dashed}. The names above the chart show the values
+    of the day under the pointer. `unit` is "₹" or "%"."""
+    dark = theme() == "dark"
+    ink, grid = ("#c9d1d9", "#2b3650") if dark else ("#3b4560", "#e8ebf3")
+    series = [{"name": line["name"], "color": line["color"], "dashed": line.get("dashed", False),
+               "data": [{"time": d, "value": v} for d, v in line["points"]]} for line in lines]
+    payload = json.dumps({"series": series, "ink": ink, "grid": grid, "unit": unit}).replace("<", "\\u003c")
+    html = f"""<style>{_font()}body{{margin:0;font:15px 'Anek Latin',system-ui,sans-serif;color:{ink}}}
+#k{{display:flex;flex-wrap:wrap;gap:4px 22px;min-height:22px;padding:0 0 6px}}
+#k i{{display:inline-block;width:18px;height:0;border-top:3px solid;margin-right:7px;vertical-align:middle}}
+#k b{{font-weight:600;font-variant-numeric:tabular-nums}}</style>
+<div id="k"></div><div id="c" style="height:{height}px"></div>
+<script>{LIBRARY.read_text(encoding="utf-8")}</script>
+<script>
+const d = {payload}, L = LightweightCharts, key = document.getElementById('k');
+const show = v => d.unit === '%' ? (v > 0 ? '+' : '') + v.toFixed(1) + '%'
+  : (v < 0 ? '-' : '') + '₹' + Math.abs(Math.round(v)).toLocaleString('en-IN');
+const chart = L.createChart(document.getElementById('c'), {{autoSize: true,
+  layout: {{background: {{color: 'transparent'}}, textColor: d.ink, attributionLogo: true,
+    fontFamily: "'Anek Latin', system-ui, sans-serif"}},
+  localization: {{priceFormatter: show}}, crosshair: {{horzLine: {{visible: false}}}},
+  handleScroll: false, handleScale: false,
+  grid: {{vertLines: {{visible: false}}, horzLines: {{color: d.grid}}}},
+  rightPriceScale: {{borderVisible: false}}, timeScale: {{minBarSpacing: 0.05, borderColor: d.grid}}}});
+const day = document.createElement('span'), made = d.series.map(s => {{
+  const line = chart.addSeries(L.LineSeries, {{color: s.color, lineWidth: 2, lineStyle: s.dashed ? 2 : 0,
+    priceLineVisible: false, lastValueVisible: true}});
+  line.setData(s.data);
+  const item = document.createElement('span'), mark = document.createElement('i'), value = document.createElement('b');
+  mark.style.borderTopColor = s.color;
+  if (s.dashed) mark.style.borderTopStyle = 'dashed';
+  item.append(mark, s.name + ' ', value);
+  key.append(item);
+  return {{line, value, last: s.data.at(-1)}};
+}});
+key.append(day);
+const read = p => made.forEach(m => {{
+  const at = p && p.time ? p.seriesData.get(m.line) : m.last;
+  m.value.textContent = at ? show(at.value) : '';
+  day.textContent = p && p.time ? p.time : m.last ? m.last.time : '';
+}});
+read(null);
+chart.subscribeCrosshairMove(read);
+chart.timeScale().fitContent();
+</script>"""
+    st.iframe(html, height=height + 40)
+
+
+def chart_credit() -> None:
+    st.caption("Charts by [TradingView Lightweight Charts™](https://www.tradingview.com/). Prices are from our own "
+               "sources, not TradingView.")
+
+
 def price_chart(bars: pd.DataFrame, *, style: str, overlays: list[str], panes: list[str],
                 buy_price: float | None, height: int) -> None:
     """Candles or a line, with any number of indicators. Uses the bundled TradingView Lightweight Charts."""
-    dark = st.context.theme.type == "dark"
+    dark = theme() == "dark"
     ink, grid = ("#c9d1d9", "#2b313b") if dark else ("#3b4048", "#e8eaed")
 
     def points(column: str) -> list[dict]:
@@ -176,5 +256,4 @@ chart.panes().forEach((p, i) => p.setStretchFactor(i ? 1 : 3));
 chart.timeScale().setVisibleLogicalRange({{from: d.series[0].data.length - 160, to: d.series[0].data.length + 3}});
 </script>"""
     st.iframe(html, height=height + 8)
-    st.caption("Charts by [TradingView Lightweight Charts™](https://www.tradingview.com/). Prices are from our own "
-               "sources, not TradingView.")
+    chart_credit()

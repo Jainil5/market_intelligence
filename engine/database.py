@@ -33,6 +33,12 @@ CREATE TABLE IF NOT EXISTS fx_rates (
 CREATE TABLE IF NOT EXISTS fundamentals (
   symbol TEXT NOT NULL REFERENCES instruments(symbol), field TEXT NOT NULL, period_end TEXT NOT NULL,
   value REAL NOT NULL, source TEXT NOT NULL, fetched_at TEXT NOT NULL, PRIMARY KEY (symbol, field, period_end));
+CREATE TABLE IF NOT EXISTS actions (
+  symbol TEXT NOT NULL REFERENCES instruments(symbol), date TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('dividend','split')), value REAL NOT NULL, source TEXT NOT NULL,
+  PRIMARY KEY (symbol, date, kind));
+CREATE TABLE IF NOT EXISTS actions_checked (
+  symbol TEXT PRIMARY KEY REFERENCES instruments(symbol), since TEXT NOT NULL, at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS watchlist_items (
   watchlist TEXT NOT NULL, symbol TEXT NOT NULL REFERENCES instruments(symbol), PRIMARY KEY (watchlist, symbol));
 CREATE TABLE IF NOT EXISTS news_items (

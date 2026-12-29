@@ -4,6 +4,7 @@ This is an unofficial address meant for personal use. Replace this one file with
 before offering the app to other people.
 """
 
+import math
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from urllib.parse import quote as url_quote
@@ -25,7 +26,7 @@ FIELDS = {
 def _chart(symbol: str, days: int) -> dict:
     end = datetime.now(UTC)
     data = get_json(f"{HOST}/v8/finance/chart/{url_quote(symbol, safe='')}", {
-        "interval": "1d", "events": "split", "period1": int((end - timedelta(days=days)).timestamp()),
+        "interval": "1d", "events": "div,split", "period1": int((end - timedelta(days=days)).timestamp()),
         "period2": int(end.timestamp()) + 86400})
     try:
         return data["chart"]["result"][0]
@@ -33,10 +34,28 @@ def _chart(symbol: str, days: int) -> dict:
         raise SourceError(f"{NAME} has no data for {symbol}") from e
 
 
-def history(symbol: str, days: int) -> tuple[pd.DataFrame, tuple]:
-    """Daily candles and the latest price, which arrive in one response."""
+def history(symbol: str, days: int) -> tuple[pd.DataFrame, tuple, list]:
+    """Daily candles, the latest price, and dividends and splits, which arrive in one response."""
     data = _chart(symbol, days)
-    return _candles(symbol, data), _quote(symbol, data)
+    return _candles(symbol, data), _quote(symbol, data), _actions(symbol, data)
+
+
+def actions(symbol: str, days: int) -> list[tuple[str, str, float]]:
+    """(date, 'dividend', amount paid on one share that day) and (date, 'split', new units for each old one)."""
+    return _actions(symbol, _chart(symbol, days))
+
+
+def _actions(symbol: str, data: dict) -> list[tuple[str, str, float]]:
+    events = data.get("events") or {}
+    try:
+        day = lambda e: datetime.fromtimestamp(e["date"], UTC).date().isoformat()  # noqa: E731
+        splits = [(day(e), e["numerator"] / e["denominator"]) for e in events.get("splits", {}).values()]
+        # Yahoo divides old dividends by later splits. Undo that, to get what was really paid.
+        paid = [(day(e), "dividend", round(e["amount"] * math.prod(r for d, r in splits if d > day(e)), 4))
+                for e in events.get("dividends", {}).values()]
+    except (KeyError, TypeError, ZeroDivisionError) as e:
+        raise SourceError(f"{NAME} sent dividends for {symbol} in a new format") from e
+    return sorted([*paid, *((d, "split", r) for d, r in splits)])
 
 
 def _candles(symbol: str, data: dict) -> pd.DataFrame:
@@ -64,9 +83,7 @@ def _quote(symbol: str, data: dict) -> tuple[Decimal, datetime, str, str]:
 
 def splits(symbol: str, days: int) -> list[tuple[str, float]]:
     """(date, new units for each old one) for recent splits and bonus issues."""
-    found = _chart(symbol, days).get("events", {}).get("splits", {}).values()
-    return [(datetime.fromtimestamp(s["date"], UTC).date().isoformat(), s["numerator"] / s["denominator"])
-            for s in found]
+    return [(day, ratio) for day, kind, ratio in actions(symbol, days) if kind == "split"]
 
 
 def _share_change(splits: list[tuple[str, float]], counted: str, today: str) -> float | None:

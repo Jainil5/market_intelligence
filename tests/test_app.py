@@ -1,0 +1,102 @@
+import subprocess
+import sys
+
+import pytest
+from streamlit.testing.v1 import AppTest
+
+from engine import cli, compare, config, database, jobs, portfolio
+from tests.conftest import day
+
+PAGES = config.ROOT / "app" / "pages"
+TABS = [("portfolio.py", "portfolio-tab", t) for t in
+        ("Holdings", "Against the Nifty 50", "Dividends", "Trades", "Add or import")] + [
+       ("stock.py", "stock-tab", t) for t in ("Chart", "Why it moved", "Company", "Dividends", "News", "Forecast")]
+
+
+@pytest.mark.parametrize("page,key,tab", TABS)
+def test_every_tab_with_demo_data(monkeypatch, page, key, tab):
+    from demo import seed
+    monkeypatch.setenv("MI_MODE", "demo")
+    seed.load()
+    screen = AppTest.from_file(str(PAGES / page), default_timeout=60)
+    screen.session_state[key] = tab
+    screen.run()
+    assert not screen.exception and not screen.error
+    if tab == "Dividends":
+        assert screen.dataframe
+    if tab == "Company":
+        assert "Dividend yield" in {m.label for m in screen.metric}
+
+
+def test_every_file_is_in_the_menu():
+    menu = (config.ROOT / "app" / "Home.py").read_text()
+    assert all(f"pages/{p.name}" in menu for p in PAGES.glob("*.py"))
+    assert 'url_path="Portfolio"' in menu  # Zerodha returns here
+
+
+def test_watch_a_stock_and_see_it_today(give_prices):
+    give_prices("TCS", [100.0] * 50 + [110.0])
+    screen = AppTest.from_file(str(PAGES / "stock.py"), default_timeout=60)
+    screen.session_state["symbol"] = "TCS"
+    screen.run()
+    next(b for b in screen.button if b.label == "Watch").click().run()
+    assert not screen.exception and any(b.label == "Stop watching" for b in screen.button)
+    today = AppTest.from_file(str(PAGES / "today.py"), default_timeout=60).run()
+    assert not today.exception and "Tata Consultancy Services Ltd." in [b.label for b in today.button]
+
+
+def test_today_starts_with_the_answer(give_prices):
+    give_prices("NIFTY50", [100.0] * 500)
+    give_prices("TCS", [100.0] * 400 + [150.0] * 100)
+    portfolio.add(symbol="TCS", type="buy", quantity=10, price=100, date=day(300))
+    screen = AppTest.from_file(str(PAGES / "today.py"), default_timeout=60).run()
+    assert not screen.exception
+    assert screen.header[0].value.replace("\\", "").startswith("Your trades have made ₹500 since")
+
+
+def test_compare(give_prices):
+    give_prices("TCS", [100.0] * 100 + [150.0] * 100)
+    give_prices("ITC", [10.0] * 50 + [20.0, 10.0] * 25)  # starts later
+    got = compare.compare(["TCS", "ITC", "TCS", "INFY"], 365)
+    rows = {r["symbol"]: r for r in got["rows"]}
+    assert got["since"] == day(101) and got["no_prices"] == ["INFY"]
+    assert rows["TCS"]["change_pct"] == 0 and rows["ITC"]["biggest_fall_pct"] == -50
+    assert got["lines"][0]["points"][0] == {"date": day(101), "change_pct": 0}
+    assert got["together"]["ITC"]["ITC"] == 1
+    for bad in ([], ["TCS", "ITC", "INFY", "SBIN", "LT", "MARUTI"], ["NOPE"]):
+        with pytest.raises((ValueError, database.NotFound)):
+            compare.compare(bad, 365)
+    screen = AppTest.from_file(str(PAGES / "compare_page.py"), default_timeout=60)
+    screen.session_state["compare"] = ["TCS", "ITC"]
+    assert not screen.run().exception and screen.dataframe
+
+
+def test_start_runs_everything_and_stops_it(monkeypatch):
+    started = []
+
+    class Fake:
+        def __init__(self, command, **_):
+            started.append(command)
+            self.stopped = False
+
+        def terminate(self):
+            self.stopped = True
+            started.append("stopped")
+
+        def wait(self, _):
+            assert self.stopped
+    monkeypatch.setattr(subprocess, "Popen", Fake)
+    monkeypatch.setattr(cli, "_app", lambda: 0)
+    assert cli._start() == 0
+    assert [c[2] for c in started if c != "stopped"][-1] == "worker.main" and started.count("stopped") >= 1
+
+
+def test_a_forecast_job_that_dies_is_reported(monkeypatch):
+    class Now:
+        def __init__(self, target, daemon):
+            self.start = target
+    monkeypatch.setattr(jobs.threading, "Thread", Now)
+    monkeypatch.setattr(jobs.subprocess, "run",
+                        lambda *_, **__: subprocess.CompletedProcess([sys.executable], 1, "", "Java not found"))
+    jobs.start_forecasts()
+    assert (jobs.recent()[0]["status"], jobs.recent()[0]["detail"]) == ("failed", "Java not found")

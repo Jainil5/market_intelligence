@@ -131,8 +131,10 @@ def my_return() -> dict:
         return _answer("", [], empty="I need your buy dates for this. Import your trades on the Portfolio page.")
     inr = lambda amount: money(abs(amount), "INR", 0)  # noqa: E731
     made = lambda amount: f"{'made' if amount >= 0 else 'lost'} {inr(amount)}"  # noqa: E731
+    counted = ("Dividends are counted on both sides, charges are not." if r["with_dividends"] else
+               "Dividends and charges are not counted on either side.")
     facts = [f"Since {r['since']}, your trades {made(r['gain'])}. The same money in the Nifty 50 on the same days "
-             f"would have {made(r['nifty_gain'])}. Dividends and charges are not counted on either side."]
+             f"would have {made(r['nifty_gain'])}. {counted}"]
     if r["yearly_pct"] is not None and r["nifty_yearly_pct"] is not None:
         facts.append(f"That is {r['yearly_pct']:+.1f}% a year for you and {r['nifty_yearly_pct']:+.1f}% a year for "
                      "the Nifty 50.")
@@ -142,9 +144,22 @@ def my_return() -> dict:
                    [Evidence("portfolio", f, "Your trades and Nifty 50 closes") for f in facts])
 
 
+def my_dividends() -> dict:
+    d = returns.dividends()
+    if not d["payments"]:
+        return _answer("", [], empty="I know of no dividends on your shares. Import your trades on the Portfolio page, "
+                                     "because this needs your buy dates.")
+    facts = [f"Your shares paid {money(d['past_year'], 'INR', 0)} in dividends in the past year, and "
+             f"{money(d['total'], 'INR', 0)} since you started, before tax."]
+    facts += [f"{p['name']} paid {money(p['amount'], 'INR', 0)} on {p['units'].normalize():f} units, with the "
+              f"ex-dividend date {p['date']}." for p in d["payments"][:3]]
+    return _answer("What dividends did I get?",
+                   [Evidence("portfolio", f, "Your trades and Yahoo's dividend list") for f in facts])
+
+
 # --- Chat ---
 
-_MINE = re.compile(r"\b(?:my|portfolio|holdings?|i own|do i have)\b", re.I)
+_MINE = re.compile(r"\b(?:my|portfolio|holdings?|i own|do i have|did i|have i|i got)\b", re.I)
 _RETURN = re.compile(r"\b(?:returns?|xirr|cagr|beat\w*|against|versus|vs|compared?|outperform\w*)\b", re.I)
 _MARKET = {"IN": r"\b(?:india\w*|nifty|sensex|nse|bse)\b", "US": r"\b(?:us|usa|america\w*|wall street|s&p|nasdaq)\b",
            "CRYPTO": r"\bcrypto\w*\b"}
@@ -196,7 +211,12 @@ def ask(question: str, symbol: str | None = None) -> dict:
                     evidence += data.forecast(s)
             result = _answer(question, evidence, length="three or four")
     elif _MINE.search(question):
-        used, result = (["data"], my_return()) if _RETURN.search(question) else (["data", "news"], portfolio_today())
+        if re.search(r"\bdividends?\b", question, re.I):
+            used, result = ["data"], my_dividends()
+        elif _RETURN.search(question):
+            used, result = ["data"], my_return()
+        else:
+            used, result = ["data", "news"], portfolio_today()
     elif not (markets or symbols or _GENERAL.search(question)):
         used, result = [], _answer(question, [], empty="I could not tell which stock or market you mean. Name one I "
                                                        "track, such as Reliance, Apple, Bitcoin or the Indian market.")

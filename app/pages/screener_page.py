@@ -46,7 +46,7 @@ except ValueError as e:
     st.error(str(e))
     st.stop()
 if not result["searched"]:
-    st.info("No prices saved yet. Use “Download data” in the sidebar.")
+    st.info("No prices saved yet. Open the Data tab and press “Download data”.")
     st.stop()
 st.subheader(f"{result['matching']} of {result['searched']} stocks match")
 if result["no_data"]:
@@ -68,9 +68,8 @@ picked = st.dataframe(frame, hide_index=True, on_select="rerun", selection_mode=
                       column_config=shown)
 rows = [r for r in picked.selection.rows if r < len(frame)]
 chart, save, _ = st.columns([1, 1, 3])
-if chart.button("Open chart", disabled=not rows, help="Tick a row first"):
-    st.session_state["symbol"] = frame.iloc[rows[0]]["symbol"]
-    st.switch_page("pages/2_Chart.py")
+if chart.button("Open stock", disabled=not rows, help="Tick a row first"):
+    ui.open_stock(frame.iloc[rows[0]]["symbol"])
 save.download_button("Save as CSV", frame.to_csv(index=False).encode("utf-8-sig"), f"screener-{code}.csv", "text/csv")
 newest = max(r["date"] for r in result["stocks"])
 st.caption(f"Closing prices up to {newest}. Company numbers are from each company's last yearly report. "

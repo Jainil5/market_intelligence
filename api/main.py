@@ -20,6 +20,7 @@ from pydantic import BaseModel, Field
 from brokers import csv_import, tradebook
 from engine import (
     alerts,
+    compare,
     config,
     database,
     download,
@@ -155,6 +156,19 @@ def run_screener(body: ScreenRequest):
     return screener.screen(body.market, body.filters, body.sectors, body.sort_by, body.highest_first)
 
 
+@app.get("/compare", tags=["markets"])
+def compare_prices(symbols: Annotated[list[str], Query(description="1 to 5 symbols")],
+                   days: Annotated[int, Query(ge=5, le=1825)] = 365):
+    """How several stocks, indices or coins moved over the same time."""
+    return compare.compare(symbols, days)
+
+
+@app.get("/dividends/{symbol}", tags=["markets"])
+def get_dividends(symbol: str):
+    market.actions_since({database.instrument(symbol)["symbol"]: market.days_ago(market.HISTORY_DAYS)})
+    return {"symbol": symbol.upper(), "dividends": market.dividends(symbol)}
+
+
 @app.get("/fundamentals/{symbol}", tags=["markets"])
 def fundamentals(symbol: str):
     return market.fundamentals(symbol)
@@ -229,6 +243,18 @@ def portfolio_returns():
     """Your return a year, against the same money put into the Nifty 50 on the same days."""
     market.freshen(["NIFTY50", *portfolio.owned_symbols()])
     return market.plain(returns.against_nifty())
+
+
+@app.get("/portfolio/history", tags=["portfolio"])
+def portfolio_history():
+    """Day by day: money put in, what it became, and the same money in the Nifty 50."""
+    return returns.history()
+
+
+@app.get("/portfolio/dividends", tags=["portfolio"])
+def portfolio_dividends():
+    """Dividends on your shares, before tax."""
+    return market.plain(returns.dividends())
 
 
 @app.post("/portfolio/tradebook", tags=["portfolio"])

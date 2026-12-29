@@ -3,8 +3,10 @@
 import logging
 import time as time_module
 from collections.abc import Iterable
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
+from threading import Lock
 from zoneinfo import ZoneInfo
 
 import pandas as pd
@@ -22,6 +24,7 @@ CLOSES = {"IN": time(15, 30), "US": time(16, 0)}
 LIVE_FOR = timedelta(minutes=2)
 HISTORY_DAYS = 5 * 365
 _last_try: dict[str, float] = {}
+_filling = Lock()  # two screens opened at once: the second waits for the first, instead of showing gaps
 
 
 def last_complete_day(market: str, at: datetime | None = None) -> date:
@@ -114,11 +117,64 @@ def refresh(symbol: str) -> dict | None:
         history, name = crypto.candles(symbol, HISTORY_DAYS)
         latest = crypto.quote(symbol)
     else:
-        history, latest = yahoo.history(info["yahoo"], HISTORY_DAYS)
+        history, latest, actions = yahoo.history(info["yahoo"], HISTORY_DAYS)
         name = yahoo.NAME
+        save_actions(symbol, days_ago(HISTORY_DAYS), actions, name)
     save_candles(symbol, history, name)
     save_quote(symbol, *latest)
     return quote(symbol)
+
+
+def days_ago(days: int) -> str:
+    return (datetime.now(UTC).date() - timedelta(days=days)).isoformat()
+
+
+def save_actions(symbol: str, since: str, actions: list[tuple[str, str, float]], source: str) -> None:
+    """Replace the dividends and splits of a symbol from `since` on, and remember how far back we looked."""
+    with database.connect() as db:
+        db.execute("DELETE FROM actions WHERE symbol = ? AND date >= ?", (symbol, since))
+        db.executemany("INSERT OR REPLACE INTO actions VALUES (?,?,?,?,?)",
+                       [(symbol, day, kind, value, source) for day, kind, value in actions if day >= since])
+        db.execute("""INSERT INTO actions_checked VALUES (?,?,?) ON CONFLICT (symbol) DO UPDATE
+                      SET since = MIN(since, excluded.since), at = excluded.at""", (symbol, since, database.now()))
+
+
+def actions_since(first_days: dict[str, str]) -> None:
+    """Make sure dividends and splits are known back to a day for each symbol, and are at most a day old."""
+    if config.is_demo():
+        return
+    with _filling:
+        _actions_since(first_days)
+
+
+def _actions_since(first_days: dict[str, str]) -> None:
+    checked = {r["symbol"]: r for r in database.rows("SELECT * FROM actions_checked")}
+    yesterday = (datetime.now(UTC) - timedelta(days=1)).isoformat(timespec="seconds")
+    wanted = []
+    for symbol, day in first_days.items():
+        have, attempt = checked.get(symbol), f"actions:{symbol}"
+        if have and have["since"] <= day and have["at"] >= yesterday:
+            continue
+        info = database.instrument(symbol)
+        if info["market"] != "CRYPTO" and time_module.monotonic() - _last_try.get(attempt, float("-inf")) > 1800:
+            _last_try[attempt] = time_module.monotonic()
+            wanted.append((symbol, info["yahoo"], day))
+
+    def fetch(item: tuple[str, str, str]) -> None:
+        symbol, address, day = item
+        days = (datetime.now(UTC).date() - date.fromisoformat(day)).days + 5
+        try:
+            save_actions(symbol, days_ago(days), yahoo.actions(address, days), yahoo.NAME)
+        except SourceError as e:
+            log.warning("No dividends for %s: %s", symbol, e)
+    with ThreadPoolExecutor(3) as pool:
+        list(pool.map(fetch, wanted))
+
+
+def dividends(symbol: str) -> list[dict]:
+    """What was paid on one share, newest first. Not adjusted for later splits."""
+    return database.rows("SELECT date, value AS amount, source FROM actions WHERE symbol = ? AND kind = 'dividend' "
+                         "ORDER BY date DESC", (database.instrument(symbol)["symbol"],))
 
 
 def is_old(symbol: str) -> bool:
@@ -186,12 +242,21 @@ def usd_inr() -> dict | None:
 
 
 def history_since(day: str, dollars: bool) -> None:
-    """Make sure Nifty 50 prices, and exchange rates if needed, reach back to `day`. Tries once every half hour."""
+    """Make sure Nifty 50 prices (with and without dividends), and rates if needed, reach back to `day`.
+
+    Tries once every half hour.
+    """
     if config.is_demo():
         return
+    with _filling:
+        _history_since(day, dollars)
+
+
+def _history_since(day: str, dollars: bool) -> None:
     days = (datetime.now(UTC).date() - date.fromisoformat(day)).days + 15
     for name, wanted, sql in (
             ("NIFTY50", True, "SELECT MIN(date) AS d FROM candles WHERE symbol = 'NIFTY50'"),
+            ("NIFTYBEES", True, "SELECT MIN(date) AS d FROM candles WHERE symbol = 'NIFTYBEES'"),
             ("USDINR", dollars, "SELECT MIN(date) AS d FROM fx_rates WHERE pair = 'USDINR'")):
         have = database.rows(sql)[0]["d"]
         attempt = f"history:{name}"
@@ -200,8 +265,8 @@ def history_since(day: str, dollars: bool) -> None:
             continue
         _last_try[attempt] = time_module.monotonic()
         try:
-            if name == "NIFTY50":
-                save_candles(name, yahoo.history("^NSEI", days)[0], yahoo.NAME)
+            if name != "USDINR":
+                save_candles(name, yahoo.history(database.instrument(name)["yahoo"], days)[0], yahoo.NAME)
                 continue
             bars = yahoo.history("INR=X", days)[0].dropna(subset=["close"])
             rates = zip(bars["date"], bars["close"], strict=True)

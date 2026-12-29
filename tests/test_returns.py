@@ -14,7 +14,7 @@ from tests.conftest import day
 
 HEAD = "symbol,isin,trade_date,exchange,segment,series,trade_type,auction,quantity,price,trade_id,order_id," \
        "order_execution_time\n"
-PAGE = Path(__file__).parent.parent / "app" / "pages" / "1_Portfolio.py"
+PAGE = Path(__file__).parent.parent / "app" / "pages" / "portfolio.py"
 
 
 def trade(symbol, kind, quantity, price, ago, number, isin="", segment="EQ"):
@@ -109,9 +109,83 @@ def test_older_index_prices_are_fetched_when_needed(give_prices, monkeypatch):
     monkeypatch.setattr(yahoo, "history", history)
     market.history_since(day(500), True)
     market.history_since(day(500), True)
-    assert [a for a, _ in asked] == ["^NSEI", "INR=X"] and asked[0][1] >= 500
+    assert [a for a, _ in asked] == ["^NSEI", "NIFTYBEES.NS", "INR=X"] and asked[0][1] >= 500
     assert database.rows("SELECT MIN(date) AS d FROM candles")[0]["d"] < day(500)
     assert market.usd_inr()["rate"] == 50
+
+
+# --- Dividends ---
+
+@pytest.fixture
+def with_fund(give_prices):
+    """An index that goes nowhere, and its fund, which gains 10% a year from dividends it keeps."""
+    give_prices("NIFTY50", [100.0] * 800)
+    give_prices("NIFTYBEES", [1.1 ** (i / 365) for i in range(800)])
+    give_prices("TCS", [100.0] * 800)
+    market._last_try.update(dict.fromkeys(("actions:TCS", "actions:ITC", "USDINR"), float("inf")))
+
+
+def test_dividends_count_on_both_sides(with_fund):
+    market.save_actions("TCS", day(1000), [(day(900), "dividend", 50.0), (day(400), "dividend", 7.0),
+                                           (day(100), "dividend", 5.0)], "test")
+    portfolio.add(symbol="TCS", type="buy", quantity=10, price=100, date=day(732))
+    portfolio.add(symbol="TCS", type="sell", quantity=4, price=100, date=day(100))  # still gets that day's dividend
+    r = returns.against_nifty()
+    assert (r["with_dividends"], r["dividends"], r["gain"]) == (True, 120, 120)
+    held, sold = 600 * 1.1 ** (730 / 365), 400 * 1.1 ** (632 / 365)
+    assert float(r["nifty_gain"]) == pytest.approx(held + sold - 1000, rel=.01)
+    assert r["nifty_yearly_pct"] == pytest.approx(10, abs=.3)
+    d = returns.dividends()
+    assert (d["total"], d["past_year"], len(d["payments"])) == (120, 50, 2)
+    assert "₹120" in leo.ask("What dividends did I get?")["evidence"][0]["text"]
+
+
+def test_buying_on_the_ex_dividend_day_is_too_late(with_fund):
+    market.save_actions("TCS", day(1000), [(day(400), "dividend", 7.0)], "test")
+    portfolio.add(symbol="TCS", type="buy", quantity=10, price=100, date=day(400))
+    assert returns.dividends()["total"] == 0
+
+
+def test_without_the_fund_dividends_are_left_out_on_both_sides(give_prices):
+    give_prices("NIFTY50", [100.0] * 800)
+    give_prices("TCS", [100.0] * 800)
+    market.save_actions("TCS", day(1000), [(day(400), "dividend", 7.0)], "test")
+    portfolio.add(symbol="TCS", type="buy", quantity=10, price=100, date=day(732))
+    r = returns.against_nifty()
+    assert (r["with_dividends"], r["gain"], r["nifty_gain"]) == (False, 0, 0)
+    assert returns.WITHOUT_DIVIDENDS in r["notes"]
+
+
+def test_unknown_dividends_are_said(with_fund):
+    portfolio.add(symbol="TCS", type="buy", quantity=1, price=100, date=day(732))
+    assert returns.against_nifty()["unknown_dividends"] == ["TCS"]
+
+
+def test_a_dividend_before_a_split(with_fund, give_prices):
+    """10 shares got 20 each. Then one share became two, and Yahoo halved both the old prices and the old dividend."""
+    chart = {"events": {"dividends": {"a": {"date": 1700000000, "amount": 10.0}},
+                        "splits": {"b": {"date": 1710000000, "numerator": 2.0, "denominator": 1.0}}}}
+    assert yahoo._actions("X", chart) == [("2023-11-14", "dividend", 20.0), ("2024-03-09", "split", 2.0)]
+    give_prices("ITC", [50.0] * 800)
+    market.save_actions("ITC", day(1000), [(day(400), "dividend", 20.0), (day(200), "split", 2.0)], "test")
+    portfolio.add(symbol="ITC", type="buy", quantity=10, price=100, date=day(700))
+    portfolio.add(symbol="ITC", type="split", quantity=2, date=day(200))
+    r = returns.against_nifty()
+    assert (r["dividends"], r["value"], r["gain"]) == (200, 1000, 200)
+    assert {d["yours"] for d in returns.history()["days"]} == {1000.0, 1200.0}  # no jump on the day of the split
+
+
+def test_the_chart_ends_at_the_totals(with_fund, give_prices):
+    give_prices("ITC", [100.0 + i / 10 for i in range(800)])
+    market.save_actions("ITC", day(1000), [(day(300), "dividend", 3.0)], "test")
+    market.save_actions("TCS", day(1000), [], "test")
+    portfolio.add(symbol="ITC", type="buy", quantity=10, price=110, date=day(700))
+    portfolio.add(symbol="ITC", type="sell", quantity=4, price=150, date=day(250))
+    portfolio.add(symbol="TCS", type="buy", quantity=3, price=90, date=day(500))
+    r, last = returns.against_nifty(), returns.history()["days"][-1]
+    assert last["put_in"] == float(r["put_in"])
+    assert last["yours"] - last["put_in"] == pytest.approx(float(r["gain"]), abs=.05)
+    assert last["nifty"] - last["put_in"] == pytest.approx(float(r["nifty_gain"]), abs=.05)
 
 
 # --- The tradebook ---
@@ -220,7 +294,9 @@ def test_screen_and_leo(give_prices):
     give_prices("TCS", [100.0] * 500 + [150.0] * 300)
     portfolio.add(symbol="TCS", type="buy", quantity=10, price=100, date=day(730))
     market._last_try["USDINR"] = float("inf")
-    screen = AppTest.from_file(str(PAGE), default_timeout=60).run()
+    screen = AppTest.from_file(str(PAGE), default_timeout=60)
+    screen.session_state["portfolio-tab"] = "Against the Nifty 50"
+    screen.run()
     assert not screen.exception
     shown = {m.label: m.value for m in screen.metric}
     assert shown["Your return a year"] == "+22.5%" and shown["Nifty 50 a year, same money"] == "+4.9%"
@@ -241,3 +317,18 @@ def test_review_screen(give_prices):
 
 def test_no_trades():
     assert returns.against_nifty()["stocks"] == []
+
+
+def test_two_screens_at_once_both_get_the_dividends(with_fund, monkeypatch):
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+    del market._last_try["actions:TCS"]
+
+    def slow(*_):
+        time.sleep(.2)
+        return [(day(400), "dividend", 7.0)]
+    monkeypatch.setattr(yahoo, "actions", slow)
+    portfolio.add(symbol="TCS", type="buy", quantity=10, price=100, date=day(732))
+    with ThreadPoolExecutor(2) as pool:
+        got = list(pool.map(lambda _: returns.dividends(), range(2)))
+    assert [(g["total"], g["unknown"]) for g in got] == [(70, []), (70, [])]
