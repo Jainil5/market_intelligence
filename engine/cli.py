@@ -27,6 +27,8 @@ def main() -> None:
     pipeline.add_argument("step", nargs="?", default="all", choices=["all", "check", "train", "predict"])
     telegram = commands.add_parser("telegram", help="send alerts and briefs to Telegram")
     telegram.add_argument("switch", choices=["on", "off", "test"])
+    zerodha = commands.add_parser("zerodha", help="load your holdings from Zerodha")
+    zerodha.add_argument("switch", choices=["on", "off"])
     commands.add_parser("connect", help="show how to connect Claude to this system")
     args = parser.parse_args()
 
@@ -59,6 +61,8 @@ def main() -> None:
             print("  Problem:", line)
     elif args.command == "telegram":
         _telegram(args.switch)
+    elif args.command == "zerodha":
+        _zerodha(args.switch)
     elif args.command == "connect":
         _connect()
     elif args.command == "pipeline":
@@ -90,6 +94,28 @@ def _telegram(switch: str) -> None:
                 sys.exit("Stopped. Nothing was changed.")
             print(f"Connected to {notify.telegram_on(token, code)}. Try it with: mi telegram test")
     except notify.TelegramError as e:
+        sys.exit(str(e))
+
+
+def _zerodha(switch: str) -> None:
+    from brokers import zerodha
+    if config.is_demo():
+        sys.exit("Zerodha is not used in demo mode.")
+    try:
+        if switch == "off":
+            zerodha.turn_off()
+            print("Your Zerodha keys are removed. Holdings already loaded stay in your portfolio.")
+            return
+        print("1. Sign up at https://developers.kite.trade and create an app of the free Personal type.\n"
+              f"2. As its redirect URL, enter exactly: {zerodha.REDIRECT}\n"
+              "3. Copy the API key and API secret. They are kept in this computer's password store.")
+        key = input("API key, or press Enter to stop: ").strip()
+        secret = getpass.getpass("API secret (it stays hidden): ").strip() if key else ""
+        if not secret:
+            sys.exit("Stopped. Nothing was changed.")
+        zerodha.turn_on(key, secret)
+        print("Saved. Now run mi app, open Portfolio and choose Load from Zerodha.")
+    except zerodha.ZerodhaError as e:
         sys.exit(str(e))
 
 

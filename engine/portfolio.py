@@ -33,7 +33,8 @@ def replay(transactions: list[dict]) -> tuple[list[Lot], Decimal]:
     for t in sorted(transactions, key=lambda t: (t["date"], t["id"])):
         quantity, price = Decimal(t["quantity"]), Decimal(t["price"])
         if t["type"] == "buy":
-            lots.append(Lot(t["date"], quantity, price))
+            # Zerodha does not say when shares were bought, only that it was before today.
+            lots.append(Lot("" if t.get("source") == "zerodha" else t["date"], quantity, price))
         elif t["type"] == "bonus":
             if not lots:
                 raise ValueError(f"Bonus on {t['date']} but no units were held then")

@@ -90,10 +90,27 @@ ollama pull nemotron-3.5-bolt:e2b
 
 Without it, Leo shows the evidence instead of a written answer. Everything else is unaffected.
 
+## Load your holdings from Zerodha
+
+```bash
+mi zerodha on
+```
+
+It tells you how to get a Kite Connect key. Then open **Portfolio** in the app and choose **Load from Zerodha**.
+
+- You log in on Zerodha's own page, and check the list before anything is saved.
+- Zerodha needs a fresh login each time you load. The app logs out as soon as it has read your holdings, and never
+  saves the login.
+- It only reads holdings. It has no code to place orders.
+- Zerodha sends your average price, not your buy dates or past sales. For booked profit, import your trades instead.
+- Pledged, margin and sold-today shares are pointed out for you to check, because Zerodha does not document how it
+  counts them.
+- Run the app on its usual port, 8501. Zerodha sends you back to that address.
+
 ## How it fits together
 
 ```text
- Binance/Coinbase   Yahoo Finance   BSE + publisher RSS   CSV / Excel / typed
+ Binance/Coinbase   Yahoo Finance   BSE + publisher RSS   Zerodha / CSV / typed
          \               |                 |                 /
           +--------------+--------+--------+----------------+
                                   |
@@ -110,7 +127,7 @@ Without it, Leo shows the evidence instead of a written answer. Everything else 
 |---|---|
 | `engine/` | Database, portfolio maths, indicators, market numbers, forecast checking |
 | `sources/` | One file per price or news source |
-| `brokers/` | CSV and Excel import |
+| `brokers/` | Zerodha sync, CSV and Excel import |
 | `pipeline/` | Spark: features, training, forecasting |
 | `leo/` | The agents, prompts and safety checks |
 | `api/`, `app/`, `worker/` | API, screens, background jobs |
@@ -171,7 +188,7 @@ The verdict always compares the model with the simplest guess, "the price will n
 
 ## Not built yet
 
-- Angel One and Zerodha sync, more stocks, comparison charts, XIRR
+- Angel One sync, more stocks, comparison charts, XIRR
 - Market Detective, screener, backtesting, chart replay
 
 ## Development
