@@ -9,7 +9,7 @@ from tests.conftest import day
 
 PAGES = config.ROOT / "app" / "screens"
 TABS = [("portfolio.py", "portfolio-tab", t) for t in
-        ("Holdings", "Against the Nifty 50", "Dividends", "Trades", "Add or import")] + [
+        ("Holdings", "Against the Nifty 50", "Dividends", "Tax", "Trades", "Add or import")] + [
        ("stock.py", "stock-tab", t) for t in ("Chart", "Why it moved", "Company", "Dividends", "News", "Forecast")]
 
 

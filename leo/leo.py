@@ -7,7 +7,7 @@ and its answer is shown only if it passes leo/checks.py. Without the AI, the evi
 import json
 import re
 
-from engine import config, database, market, portfolio, returns
+from engine import config, database, market, portfolio, returns, tax
 from engine.evidence import Evidence, as_dicts, number
 from engine.text import money, moved
 from leo import checks, client, prompts
@@ -157,10 +157,30 @@ def my_dividends() -> dict:
                    [Evidence("portfolio", f, "Your trades and Yahoo's dividend list") for f in facts])
 
 
+def my_tax() -> dict:
+    """Gains in the current financial year, and the last one if nothing was sold in this one."""
+    found = tax.summary()
+    y = next((y for y in found["years"] if y["sales"] or y["waiting"]), None)
+    if not y:
+        return _answer("", [], empty="I know of no sales of Indian shares. Import your trades on the Portfolio page.")
+    inr = lambda amount: money(abs(amount), "INR", 0)  # noqa: E731
+    word = lambda amount: f"a {'gain' if amount >= 0 else 'loss'} of {inr(amount)}"  # noqa: E731
+    facts = [f"In {y['year']}{'' if y['finished'] else ' so far'}, you have {word(y['short']['net'])} on shares held "
+             f"for 12 months or less, and {word(y['long']['net'])} on shares held for longer."]
+    if y["limit"] is not None:
+        facts.append(f"{inr(y['limit_used'])} of the {inr(y['limit'])} tax-free limit for long-term gains is used, and "
+                     f"{inr(y['long_above_limit'])} is above it.")
+    facts += tax.warnings(found, y)
+    facts.append("I do not work out the tax you owe. The Tax tab on the Portfolio page has every sale.")
+    return _answer("What are my capital gains?",
+                   [Evidence("portfolio", f, "Your trades", y["to"] if y["finished"] else "") for f in facts])
+
+
 # --- Chat ---
 
 _MINE = re.compile(r"\b(?:my|portfolio|holdings?|i own|did i|have i|i got|am i|do i|i beat|i made)\b", re.I)
 _RETURN = re.compile(r"\b(?:returns?|xirr|cagr|beat\w*|against|versus|vs|compared?|outperform\w*)\b", re.I)
+_TAX = re.compile(r"\b(?:tax\w*|capital gains?|ltcg|stcg)\b", re.I)
 _MARKET = {"IN": r"\b(?:india\w*|nifty|sensex|nse|bse)\b", "US": r"\b(?:us|usa|america\w*|wall street|s&p|nasdaq)\b",
            "CRYPTO": r"\bcrypto\w*\b"}
 _FORECAST = re.compile(r"\b(?:predict\w*|forecast\w*|estimate|tomorrow|next week|will it|going to)\b", re.I)
@@ -210,8 +230,10 @@ def ask(question: str, symbol: str | None = None) -> dict:
                 if _FORECAST.search(question):
                     evidence += data.forecast(s)
             result = _answer(question, evidence, length="three or four")
-    elif _MINE.search(question):
-        if re.search(r"\bdividends?\b", question, re.I):
+    elif _MINE.search(question) or _TAX.search(question):
+        if _TAX.search(question):
+            used, result = ["data"], my_tax()
+        elif re.search(r"\bdividends?\b", question, re.I):
             used, result = ["data"], my_dividends()
         elif _RETURN.search(question):
             used, result = ["data"], my_return()

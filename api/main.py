@@ -14,7 +14,7 @@ from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
 from fastapi import BackgroundTasks, Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 
 from brokers import csv_import, tradebook
@@ -31,6 +31,7 @@ from engine import (
     portfolio,
     returns,
     screener,
+    tax,
 )
 from leo import briefs, client, draft_alert, leo
 from sources import news
@@ -255,6 +256,34 @@ def portfolio_history():
 def portfolio_dividends():
     """Dividends on your shares, before tax."""
     return market.plain(returns.dividends())
+
+
+@app.get("/portfolio/tax", tags=["portfolio"])
+def portfolio_tax(year: Annotated[str | None, Query(pattern=r"^\d{4}-\d{2}$")] = None):
+    """Capital gains on Indian shares by financial year, such as 2025-26. It does not work out the tax owed."""
+    found = tax.summary()
+    if year:
+        found["years"] = [y for y in found["years"] if y["year"] == year]
+    return market.plain(found)
+
+
+@app.get("/portfolio/tax.xlsx", tags=["portfolio"])
+def portfolio_tax_file(year: Annotated[str, Query(pattern=r"^\d{4}-\d{2}$")]):
+    name = f'attachment; filename="capital-gains-{year}.xlsx"'
+    return Response(tax.excel(year), headers={"Content-Disposition": name},
+                    media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+
+
+class ShareChange(BaseModel):
+    symbol: str
+    date: str
+    kind: Literal["bonus", "split"]
+
+
+@app.post("/portfolio/tax/share-change", status_code=204, tags=["portfolio"])
+def tell_share_change(body: ShareChange):
+    """Say whether extra shares were a bonus or a split. The questions are in GET /portfolio/tax."""
+    tax.answer(body.symbol, body.date, body.kind)
 
 
 @app.post("/portfolio/tradebook", tags=["portfolio"])

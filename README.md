@@ -46,7 +46,7 @@ mi pipeline            # Spark: check old forecasts, retrain if needed, make new
 | Tab | What is in it |
 |---|---|
 | Today | Your profit against the Nifty 50, markets, biggest moves, watchlist, news about what you own |
-| Portfolio | Holdings, return against the Nifty 50, dividends, trades, adding and importing |
+| Portfolio | Holdings, return against the Nifty 50, dividends, capital gains for tax, trades, adding and importing |
 | Stock | Chart, why it moved, company numbers, dividends, news, forecast |
 | Compare | Up to five stocks, indices or coins on one chart, and whether they move together |
 | Screener | Stocks that match your filters |
@@ -249,6 +249,20 @@ file covers at most a year, so download every year. On the **Add or import** tab
 - If dividends cannot be looked up, the page says so. Your brokerage and taxes are left out.
 - A return a year is only shown once your first trade is a year old, and your money has been in for six months on
   average.
+
+## Capital gains for your tax return
+
+**Portfolio**, then **Tax**, lists every sale of Indian shares by financial year: short-term, long-term, same-day trades
+and dividends, how much of the tax-free limit for long-term gains is used, and an Excel file. Check it against your
+broker's tax report. It does not work out the tax you owe.
+
+- The oldest shares in an account count as sold first. Shares bought and sold on one day are matched with each other.
+- The tradebook does not say if extra shares were a bonus or a split, and tax treats them differently. The tab asks you,
+  and leaves those sales out until you answer. The return against the Nifty 50 is the same either way.
+- Shares bought before February 2018 can use the price of 31 January 2018 as their cost. It comes from BSE's price
+  file for that day.
+- Not included: brokerage, losses from earlier years, US shares, crypto, futures and options.
+- Rates and limits are in `engine/tax.py`, with the day they were last checked. Check them again after each Budget.
 
 ## Good to know
 

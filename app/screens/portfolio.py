@@ -5,7 +5,7 @@ import streamlit as st
 
 from app import ui
 from brokers import csv_import, tradebook, zerodha
-from engine import config, market, portfolio, returns
+from engine import config, database, market, portfolio, returns, tax
 
 ui.page("Portfolio")
 if message := st.session_state.pop("portfolio_message", None):
@@ -173,6 +173,88 @@ def dividends() -> None:
     left_out(d["left_out"])
 
 
+def taxes() -> None:
+    with st.spinner("Matching your sales to what you bought…"):
+        found = tax.summary()
+    if found["questions"]:
+        with st.container(border=True):
+            st.markdown("**Were these extra shares a bonus or a split?**")
+            st.markdown("Tax treats them differently, and the tradebook does not say. After a split, the face value on "
+                        "your statement is smaller. After a bonus, it is the same.")
+            for q in found["questions"]:
+                words, bonus, split = st.columns([4, 1, 1], vertical_alignment="center")
+                words.markdown(ui.text(f"{q['name']}, {q['date']}: each share became {q['new_for_each_old']}"))
+                for column, kind in ((bonus, "bonus"), (split, "split")):
+                    if column.button(kind.capitalize(), key=f"tax-{q['symbol']}-{q['date']}-{kind}", width="stretch"):
+                        tax.answer(q["symbol"], q["date"], kind)
+                        st.rerun()
+    years = {y["year"]: y for y in found["years"]}
+    pick, save = st.columns([3, 1], vertical_alignment="bottom")
+    name = pick.selectbox("Financial year, April to March", list(years), key="tax-year",
+                          format_func=lambda y: y if years[y]["finished"] else f"{y}, so far")
+    y = years[name]
+    save.download_button("Save as Excel", tax.excel(name), f"capital-gains-{name}.xlsx", width="stretch")
+    for line in tax.warnings(found, y):
+        st.warning(ui.text(line))
+    short, long, same, paid = st.columns(4)
+    short.metric("Short-term gains", ui.signed(y["short"]["net"], places=0), help="Held for 12 months or less")
+    long.metric("Long-term gains", ui.signed(y["long"]["net"], places=0), help="Held for more than 12 months")
+    same.metric("Same-day trades", ui.signed(y["same_day"]["net"], places=0),
+                help="Bought and sold on one day. This is business income, taxed at your own slab rate")
+    paid.metric("Dividends", ui.money(y["dividends"], "INR", 0),
+                help="Taxed at your own slab rate" if y["dividends_taxed"] else "Tax-free for you before April 2020")
+    inr = lambda amount: ui.text(ui.money(amount, "INR", 0))  # noqa: E731
+    if y["short_loss_used_on_long"]:
+        st.markdown(f"{inr(y['short_loss_used_on_long'])} of your short-term loss lowers your long-term gains.")
+    if y["limit"] is None:
+        st.markdown("Long-term gains on shares sold on an exchange were tax-free before April 2018.")
+    else:
+        st.progress(float(y["limit_used"] / y["limit"]),
+                    text=f"{inr(y['limit_used'])} of the {inr(y['limit'])} tax-free limit for long-term gains is used")
+        if y["long_above_limit"]:
+            st.markdown(f"**{inr(y['long_above_limit'])}** of your long-term gains is above the limit.")
+    lost = [f"{inr(y[f'{k}_loss_left'])} {word}" for k, word in (("short", "short-term"), ("long", "long-term"))
+            if y[f"{k}_loss_left"]]
+    if lost:
+        st.markdown(f"Loss left over: {' and '.join(lost)}. It can lower gains in the next eight years, if you file "
+                    "your return on time.")
+    if y["by_rate"]:
+        st.caption("Rates by day of sale, before using losses: " + ", ".join(
+            f"{tax.KINDS[r['kind']].lower()} {r['rate_pct'].normalize():f}% on {ui.text(ui.signed(r['net'], places=0))}"
+            for r in y["by_rate"]) + ". Surcharge and cess come on top.")
+    if y["sales"]:
+        st.markdown("**Every sale**, with the oldest shares counted as sold first")
+        st.dataframe(pd.DataFrame([{
+            "Kind": tax.KINDS[s["kind"]], "Name": s["name"], "Units": f"{s['units'].normalize():f}",
+            "Bought": s["bought"], "Sold": s["sold"], "Days held": s["days"], "Cost": round(s["cost"]),
+            "Received": round(s["received"]), "Gain": round(s["gain"]), "Remark": s["remark"]} for s in y["sales"]]),
+            hide_index=True, column_config={c: st.column_config.NumberColumn(c + " (₹)", format="localized", step=1)
+                                            for c in ("Cost", "Received", "Gain")})
+    elif not y["waiting"]:
+        st.write("You sold no Indian shares in this year.")
+    settled = [(symbol, day, kind) for (symbol, day), kind in sorted(tax.answers().items())]
+    if settled:
+        with st.expander("Your answers about bonus shares and splits"):
+            for symbol, day, kind in settled:
+                words, change = st.columns([5, 1], vertical_alignment="center")
+                other = "split" if kind == "bonus" else "bonus"
+                words.markdown(ui.text(f"{symbol}, {day}: {kind}"))
+                if change.button(f"It was a {other}", key=f"tax-change-{symbol}-{day}"):
+                    try:
+                        tax.answer(symbol, day, other)
+                    except database.NotFound as e:
+                        st.error(str(e))
+                    else:
+                        st.rerun()
+    left_out(found["left_out"])
+    with st.expander("How this is worked out"):
+        st.markdown("\n".join(f"- {n}" for n in found["notes"]))
+        st.markdown(f"Rules checked on {found['rules_checked']}: "
+                    + ", ".join(f"[{title}]({link})" for title, link in found["sources"].items()) + ".")
+    st.caption("A summary to check against your broker's tax report. It is not a tax return, and it does not work out "
+               "the tax you owe.")
+
+
 def add_or_import() -> None:
     add, load, broker = st.columns(3)
     with broker.container(border=True):
@@ -305,8 +387,8 @@ if not portfolio.transactions():
     st.write("Add what you own to see its value, your return and your dividends.")
     add_or_import()
     st.stop()
-names = {"Holdings": holdings, "Against the Nifty 50": against_nifty, "Dividends": dividends, "Trades": trades,
-         "Add or import": add_or_import}
+names = {"Holdings": holdings, "Against the Nifty 50": against_nifty, "Dividends": dividends, "Tax": taxes,
+         "Trades": trades, "Add or import": add_or_import}
 for tab, draw in zip(st.tabs(list(names), on_change="rerun", key="portfolio-tab"), names.values(), strict=True):
     if tab.open:  # the others are not worked out until they are looked at
         with tab:
