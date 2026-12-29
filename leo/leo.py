@@ -129,6 +129,8 @@ _MINE = re.compile(r"\b(?:my|portfolio|holdings?|i own|do i have)\b", re.I)
 _MARKET = {"IN": r"\b(?:india\w*|nifty|sensex|nse|bse)\b", "US": r"\b(?:us|usa|america\w*|wall street|s&p|nasdaq)\b",
            "CRYPTO": r"\bcrypto\w*\b"}
 _FORECAST = re.compile(r"\b(?:predict\w*|forecast\w*|estimate|tomorrow|next week|will it|going to)\b", re.I)
+_GENERAL = re.compile(r"\b(?:markets?|stocks?|shares?|prices?|index|indices|news|headlines?|sectors?|gain\w*|los\w+|"
+                      r"fell|fall\w*|rose|ris\w+|mov\w+|up|down|today|economy)\b", re.I)
 _WHY = re.compile(r"\bwhy\b", re.I)
 _ADVICE = re.compile(r"\b(?:should i|buy|sell|hold|invest in|worth it|recommend\w*)\b", re.I)
 _COMMON_WORDS = {"IDEA", "COST", "TITAN", "TRENT", "ETERNAL", "BEL", "HAL", "BSE", "META", "DIS", "IOC", "ENRIN"}
@@ -174,6 +176,9 @@ def ask(question: str, symbol: str | None = None) -> dict:
             result = _answer(question, evidence, length="three or four")
     elif _MINE.search(question):
         used, result = ["data", "news"], portfolio_today()
+    elif not (markets or symbols or _GENERAL.search(question)):
+        used, result = [], _answer(question, [], empty="I could not tell which stock or market you mean. Name one I "
+                                                       "track, such as Reliance, Apple, Bitcoin or the Indian market.")
     else:
         used, evidence = ["research", "news"], []
         codes = markets or sorted({indices[s] for s in symbols}) or list(config.MARKETS)

@@ -187,3 +187,21 @@ def test_search():
     assert database.search("reliance")[0]["symbol"] == "RELIANCE"
     assert database.search("V")[0]["symbol"] == "V"
     assert database.search("%") == []
+
+
+@pytest.mark.parametrize("about,symbols", [
+    ("NTPC Ltd (532555)", {"NTPC"}), ("NTPC Green Energy Ltd (544289)", set()), ("LT Foods Ltd (532783)", set()),
+    ("SBI CARDS AND PAYMENT SERVICES Ltd (543066)", set()), ("HDFC Nifty Metal ETF FOF Direct Growth", set()),
+    ("Mahindra & Mahindra Financial Services Ltd (532720)", set()), ("Mahindra and Mahindra Ltd", {"M&M"}),
+    ("Tata Power Company Ltd", {"TATAPOWER"}), ("Dr.Reddys Laboratories Ltd (500124)", {"DRREDDY"}),
+    ("Procter & Gamble Hygiene and Health Care Ltd", set()),
+    ("Listing of new securities of Cholamandalam Investment and Finance Company Ltd.", {"CHOLAFIN"})])
+def test_a_filing_belongs_only_to_the_exact_company(about, symbols):
+    stamp = f"{day(1)}T10:00:00+00:00"
+    news.save([news.Item("BSE announcements", "filing", about, "https://example.com/1", stamp, about)])
+    assert {s for n in news.latest() for s in n["symbols"]} == symbols
+
+
+def test_headlines_about_a_sister_company():
+    assert news.match("NTPC Green Energy shares jump") == set()
+    assert news.match("NTPC wins order, Nifty Midcap index slips") == {"NTPC"}

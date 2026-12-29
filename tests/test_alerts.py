@@ -156,7 +156,8 @@ def test_briefs(reliance, give_prices):
     give_prices("NIFTY50", [100.0] * 20 + [110.0])
     portfolio.add(symbol="RELIANCE", type="buy", quantity=10, price=90, date="2024-01-01")
     stamp = datetime.now(UTC).isoformat(timespec="seconds")
-    news.save([news.Item("BSE", "filing", f"Reliance Industries Ltd (500325): {t}", f"https://example.com/{t}", stamp)
+    news.save([news.Item("BSE", "filing", f"Reliance Industries Ltd (500325): {t}", f"https://example.com/{t}", stamp,
+                         symbols=("RELIANCE",))
                for t in ("Results", "Closure of Trading Window")])
     text = briefs.morning(datetime.now(UTC).date())
     assert "worth ₹1,020" in text and "Reliance Industries Ltd. rose 1.0%" in text and "Results" in text

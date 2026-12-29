@@ -2,6 +2,7 @@
 
 import csv
 import sqlite3
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
@@ -80,6 +81,18 @@ def path() -> Path:
     return config.data_dir() / "market_intelligence.db"
 
 
+def _use_wal(db: sqlite3.Connection) -> None:
+    """Let programs read while another writes. SQLite does not wait its turn for this one step, so retry."""
+    for attempt in range(100):
+        try:
+            db.execute("PRAGMA journal_mode = WAL")
+            return
+        except sqlite3.OperationalError as e:
+            if "locked" not in str(e) or attempt == 99:
+                raise
+            time.sleep(0.1)
+
+
 @contextmanager
 def connect() -> Iterator[sqlite3.Connection]:
     """Commits if the block succeeds, rolls back if it fails."""
@@ -89,7 +102,7 @@ def connect() -> Iterator[sqlite3.Connection]:
         db.row_factory = sqlite3.Row
         db.execute("PRAGMA foreign_keys = ON")
         if file not in _ready:
-            db.execute("PRAGMA journal_mode = WAL")
+            _use_wal(db)
             db.executescript(SCHEMA)
             with open(config.ROOT / "sources" / "universe.csv", newline="", encoding="utf-8") as f:
                 db.executemany(

@@ -41,7 +41,12 @@ ALIASES = {
     "Disney": "DIS", "Coca-Cola": "KO", "Coca-Cola Consolidated": None, "Coca-Cola HBC": None,
     "Nvidia": "NVDA", "Meta": "META", "UnitedHealth": "UNH", "Exxon": "XOM", "ExxonMobil": "XOM",
     "Lilly": "LLY", "P&G": "PG", "Ether": "ETH", "Nifty": "NIFTY50", "Nifty 50": "NIFTY50",
-    "Nifty Bank": None, "Nifty IT": None, "Bank Nifty": None, "S&P 500": "SP500", "Trent Boult": None,
+    "NTPC Green": None, "LT Foods": None, "L&T Finance": None, "L&T Technology": None, "Mahindra Finance": None,
+    "Mahindra & Mahindra Financial": None, "Reliance Industrial Infrastructure": None, "SBI Funds": None,
+    "Nifty Next 50": None, "Nifty Midcap": None, "Nifty Smallcap": None, "Nifty Metal": None, "Nifty Auto": None,
+    "Nifty Pharma": None, "Nifty FMCG": None, "Nifty Realty": None, "Nifty Bank": None, "Nifty IT": None,
+    "Bank Nifty": None,
+    "S&P 500": "SP500", "Trent Boult": None,
 }
 # Symbols or names that are ordinary words, or far more often mean something else.
 NOT_ALONE = {"BSE", "IDEA", "COST", "MA", "V", "HD", "PG", "BEL", "HAL", "DIS", "Eternal", "Trent", "Titan", "Visa"}
@@ -77,6 +82,18 @@ def match(text: str, listed: tuple[tuple[str, str], ...] | None = None) -> set[s
     """Symbols a headline mentions. Case matters: 'apple' the fruit is not Apple."""
     pattern, names = _matcher(listed or _listed())
     return {names[m.group()] for m in pattern.finditer(text)} - {None}
+
+
+def _company_key(name: str) -> str:
+    """The same for "Dr. Reddy's Laboratories Ltd." and "Dr.Reddy's Laboratories Ltd"."""
+    return re.sub(r"[^a-z0-9]", "", _short(name.strip().rstrip(".")).lower().replace("&", "and"))
+
+
+def filed_by(about: str, companies: dict[str, str]) -> set[str]:
+    """The company a BSE filing belongs to. The whole name must agree: NTPC Green Energy is not NTPC."""
+    name = re.sub(r"\s*\(\d+\)\s*$", "", about)
+    name = re.sub(r"^Listing of .*? of ", "", name)
+    return {companies[key]} if (key := _company_key(name)) in companies else set()
 
 
 def _when(entry) -> datetime | None:
@@ -115,11 +132,10 @@ def save(items: list[Item]) -> int:
     """Save new items. BSE publishes thousands of filings a day, so only those for listed instruments are kept."""
     new = 0
     listed = _listed()
-    matched = [(item, set(item.symbols) or match(item.about or item.title, listed)) for item in items]
-    # BSE's "Procter & Gamble Hygiene" is not the US company, so its filings only match Indian stocks.
-    indian = {r["symbol"] for r in database.rows("SELECT symbol FROM instruments WHERE market = 'IN'")}
-    matched = [(item, symbols if item.kind == "news" or item.symbols else symbols & indian)
-               for item, symbols in matched]
+    indian = {_company_key(r["name"]): r["symbol"] for r in database.rows(
+        "SELECT symbol, name FROM instruments WHERE market = 'IN' AND sector != 'Index'")}
+    matched = [(item, set(item.symbols) or (match(item.title, listed) if item.kind == "news"
+                                            else filed_by(item.about or item.title, indian))) for item in items]
     matched = [(item, symbols) for item, symbols in matched if symbols or item.kind == "news"]
     with database.connect() as db:
         for item, symbols in matched:

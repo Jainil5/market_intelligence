@@ -50,7 +50,8 @@ def big_move(give_prices, volume=5000.0):
 
 
 def story(kind="filing", ago=2, title="Reliance Industries announces results"):
-    news.save([news.Item("BSE", kind, title, f"https://example.com/{kind}/{ago}", f"{day(ago)}T05:00:00+00:00")])
+    news.save([news.Item("BSE", kind, title, f"https://example.com/{kind}/{ago}", f"{day(ago)}T05:00:00+00:00",
+                         symbols=("RELIANCE",))])
 
 
 def test_no_news_means_no_reason_and_the_ai_is_not_asked(give_prices, ai):
@@ -128,3 +129,13 @@ def test_symbols_in_questions(question, symbols):
     (-12345, "INR", "-₹12,345.00"), ("1482248.154", "USD", "$1,482,248.15")])
 def test_money(value, currency, shown):
     assert money(value, currency) == shown
+
+
+@pytest.mark.parametrize("question,agents", [
+    ("What is the weather?", []), ("How is Swiggy doing?", []),
+    ("What happened in the market today?", ["research", "news"]),
+    ("Biggest losers?", ["research", "news"]), ("How is Nifty?", ["research", "news"])])
+def test_a_question_about_nothing_we_track_gets_a_plain_answer(question, agents):
+    answer = leo.ask(question)
+    assert answer["agents"] == agents
+    assert ("could not tell" in answer["text"]) == (not agents)
