@@ -23,6 +23,7 @@ st.navigation([
     st.Page("screens/stock.py", title="Stock", icon=":material/candlestick_chart:", url_path="stock"),
     st.Page("screens/compare_page.py", title="Compare", icon=":material/ssid_chart:", url_path="compare"),
     st.Page("screens/screener_page.py", title="Screener", icon=":material/filter_alt:", url_path="screener"),
+    st.Page("screens/detective_page.py", title="Detective", icon=":material/search_insights:", url_path="detective"),
     st.Page("screens/calendar_page.py", title="Calendar", icon=":material/calendar_month:", url_path="calendar"),
     st.Page("screens/news_page.py", title="News", icon=":material/newspaper:", url_path="news"),
     st.Page("screens/ask_leo.py", title="Ask Leo", icon=":material/forum:", url_path="leo"),

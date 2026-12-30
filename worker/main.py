@@ -2,6 +2,7 @@
 
 Alerts are checked every minute. Prices and news stay fresh, and once a day the model's old forecasts are
 checked and new ones are made. The morning brief comes at 08:00 and the weekly report on Saturday at 09:00.
+Unusual moves in the user's stocks are reported after 19:10, and those in the US in the morning.
 A reminder of tomorrow's results and dividends comes at 20:00.
 Jobs only run while the laptop is awake.
 """
@@ -14,7 +15,7 @@ from datetime import datetime
 from apscheduler.schedulers.blocking import BlockingScheduler
 
 from engine import alerts, config, database, download, events, market, notify, portfolio
-from leo import briefs
+from leo import briefs, detective
 from sources import news
 
 log = logging.getLogger("worker")
@@ -44,6 +45,23 @@ def daily_job() -> None:
     done = subprocess.run([sys.executable, "-m", "pipeline.run", "all"], cwd=config.ROOT,
                           capture_output=True, text=True)
     log.info("pipeline: %s", (done.stdout if done.returncode == 0 else done.stderr[-2000:]).strip())
+    moves_job()
+
+
+def evening_job() -> None:
+    """After India's session: its closing prices, the newest filings, then what moved in an unusual way."""
+    _logged("prices", download.prices)
+    news_job()
+    moves_job()
+
+
+def moves_job() -> None:
+    for code in detective.MARKETS:
+        try:
+            detective.report(code)
+        except Exception:
+            log.exception("detective failed for %s", code)
+    notify.deliver()
 
 
 def catch_up() -> None:
@@ -81,6 +99,7 @@ def main() -> None:
     scheduler.add_job(news_job, "interval", minutes=30)
     # 06:30 in India: the Indian, US and crypto (UTC) days are all finished by then.
     scheduler.add_job(daily_job, "cron", hour=6, minute=30)
+    scheduler.add_job(evening_job, "cron", hour=19, minute=10)
     scheduler.add_job(alerts_job, "interval", minutes=1, next_run_time=datetime.now(briefs.INDIA))
     scheduler.add_job(brief_job, "cron", hour="8-23", minute=0)  # hourly, so a sleeping laptop still catches up
     scheduler.add_job(catch_up)

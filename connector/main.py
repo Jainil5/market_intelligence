@@ -16,7 +16,7 @@ from pydantic import BaseModel, Field
 
 from engine import config, database, events, forecasts, indicators, market, portfolio, returns, screener
 from engine.evidence import as_dicts, number
-from leo import leo
+from leo import detective, leo
 from sources import news
 
 INSTRUCTIONS = """Market data for Indian stocks, US stocks, Bitcoin and Ethereum, from the user's own computer.
@@ -65,6 +65,16 @@ def get_quote(symbol: Symbol):
     if not found:
         raise ToolError(f"No price for {symbol.upper()} yet; its source could not be reached")
     return market.plain(found)
+
+
+@tool
+def get_unusual_moves(market_code: Literal["IN", "US"] = "IN", days: Annotated[int, Field(ge=1, le=20)] = 1):
+    """Stocks that moved far outside their habit in the newest sessions, and what was filed or reported at the same
+    time. Happening together is not proof of a cause, and "no clear reason found" is a real answer."""
+    found = detective.cases(market_code, days)
+    return {**found, "count": len(found["cases"]),  # which of them the user owns stays private
+            "cases": [{k: v for k, v in c.items() if k != "mine"}
+                      for c in sorted(found["cases"], key=lambda c: (c["date"], c["times_usual"]), reverse=True)[:60]]}
 
 
 @tool
@@ -166,7 +176,7 @@ def get_portfolio():
 
 
 TOOLS = [search_instruments, get_quote, get_price_history, get_calendar, research_stock, why_did_it_move,
-         get_market, scan_market, get_news, get_forecast, get_data_status]
+         get_unusual_moves, get_market, scan_market, get_news, get_forecast, get_data_status]
 
 
 def shares_portfolio() -> bool:

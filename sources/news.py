@@ -238,7 +238,11 @@ def latest(symbols: list[str] | None = None, since: str | None = None, until: st
 
 # Paperwork that companies must file but that does not move a price.
 ROUTINE = re.compile(
-    r"trading window|newspaper|clipping|share certificate|duplicate certificate|loss of (?:share )?certificate|"
+    r"trading window|special window|demateriali[sz]ation|newspaper|clipping|share certificate|duplicate certificate|"
+    r"loss of (?:share )?certificate|clarification|spurt in volume|movement in price|declaration of nav|"
+    r"^(?:general )?updates?(?:: general updates?)?$|commercial paper|postal ballot|daily buy-?\s?back|regulation 57|"
+    r"esg rating|allotment of (?:securities|non-convertible|ncd)|issuance of securities|independent director|"
+    r"shareholders meeting|record date for (?:payment|maturity|redemption|interest)|"
     r"compliance certificate|regulation 74|esop|esos|employee stock|investor (?:meet|presentation|conference)|"
     r"analysts?\b.*\bmeet|schedule of|reconciliation of share capital|\biepf\b|kyc|"
     r"\(8-K(?:/A)?\): shareholder vote results$", re.I)
@@ -254,3 +258,11 @@ OPINION = re.compile(
 def important(items: list[dict]) -> list[dict]:
     """Leaves out routine paperwork and opinion pieces: neither can be the reason for a move."""
     return [n for n in items if not (OPINION if n["kind"] == "news" else ROUTINE).search(n["title"])]
+
+
+def announced(symbol: str, day: str) -> list[dict]:
+    """What NSE listed for a company on one day, without the paperwork. The hour is not known."""
+    found = {}
+    for r in database.rows("SELECT title FROM announcements WHERE symbol = ? AND date = ?", (symbol, day)):
+        found.setdefault(r["title"].split(": ")[-1].lower(), {"kind": "filing", "title": r["title"]})
+    return important(list(found.values()))  # one text is often filed under two subjects

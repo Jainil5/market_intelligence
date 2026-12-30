@@ -53,6 +53,7 @@ mi pipeline            # Spark: check old forecasts, retrain if needed, make new
 | News | Headlines and filings, filtered by what you own, what you watch or market |
 | Ask Leo | Questions in plain words |
 | Forecasts | Model estimates and how often they were right |
+| Detective | Stocks that moved far more than usual, and what was filed or reported around that time |
 | Calendar | Results, board meetings, dividends, bonuses and splits that are coming up |
 | Alerts | Alerts, morning briefs, weekly reports and reminders |
 | Data | Which stocks to follow, downloads, what is running, connections |
@@ -112,6 +113,7 @@ itself, so nothing needs to be left running. It then has these tools, all read-o
 | Tool | What Claude gets |
 |---|---|
 | `search_instruments` | Symbols by name |
+| `get_unusual_moves` | Stocks that moved far more than usual, and the filings and news around that time |
 | `get_calendar` | Results, dividends, bonuses and splits that are coming up |
 | `get_quote`, `get_price_history` | Latest price; daily, weekly or monthly candles with indicators |
 | `research_stock` | One stock: move, trend, fundamentals, news, forecasts |
@@ -134,6 +136,16 @@ answer "When are TCS results?".
   time, 35 days of notices are read. If a company moves its results, the newest notice counts and the old day is shown.
 - For US companies there is no free official list of future dates. The app only says when the same results came last year,
   from SEC filings, and marks it "around". US dividends are not listed.
+
+### Market Detective
+
+The Detective tab lists stocks that moved at least 3 times their usual daily move, and at least 2%, after taking out what
+the whole market did. For each it shows filings, results and headlines from around the same time, or says "No clear reason
+found". News at the same time is a clue, not proof.
+
+After 19:10 (Indian time) the worker sends one message if a stock you own or watch is on the list. US stocks follow the
+next morning. The list of filings comes from the file NSE publishes each trading day. It gives the day of a filing but not
+the hour. Moves from before you first ran the app can only be checked for the past 35 days.
 
 ### Alerts and briefs
 

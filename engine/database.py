@@ -51,6 +51,9 @@ CREATE TABLE IF NOT EXISTS events (
   symbol TEXT NOT NULL REFERENCES instruments(symbol), date TEXT NOT NULL, kind TEXT NOT NULL, what TEXT NOT NULL,
   amount REAL, announced TEXT NOT NULL, moved_from TEXT, source TEXT NOT NULL, url TEXT NOT NULL,
   PRIMARY KEY (symbol, date, kind));
+CREATE TABLE IF NOT EXISTS announcements (  -- NSE gives their day but no hour, so they are kept apart from filings
+  symbol TEXT NOT NULL REFERENCES instruments(symbol), date TEXT NOT NULL, title TEXT NOT NULL,
+  PRIMARY KEY (symbol, date, title));
 CREATE TABLE IF NOT EXISTS explanations (
   id INTEGER PRIMARY KEY, symbol TEXT NOT NULL, date TEXT NOT NULL, text TEXT NOT NULL,
   strength TEXT NOT NULL, evidence TEXT NOT NULL, created_at TEXT NOT NULL);

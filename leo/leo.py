@@ -10,8 +10,9 @@ import re
 from engine import config, database, events, market, portfolio, returns, tax
 from engine.evidence import Evidence, as_dicts, number
 from engine.text import money, moved
-from leo import checks, client, prompts
+from leo import checks, client, detective, prompts
 from leo.agents import DataAgent, NewsAgent, ResearchAgent
+from leo.agents import strength as _strength
 from sources import news as news_source
 
 NO_REASON = "No clear reason found."
@@ -64,25 +65,6 @@ def why_moved(symbol: str, use_ai: bool = True) -> dict:
         db.execute("INSERT INTO explanations (symbol,date,text,strength,evidence,created_at) VALUES (?,?,?,?,?,?)",
                    (symbol, move["date"], result["text"], strength, json.dumps(result["evidence"]), database.now()))
     return {"symbol": symbol, "date": move["date"], "strength_reason": reason, **result}
-
-
-def _strength(move: dict, stories: list[Evidence]) -> tuple[str, str]:
-    """How well the evidence fits the move. Never a percentage: we do not have that precision."""
-    unusual = (move["times_usual"] or 0) >= 1.5
-    busy = (move["volume_ratio"] or 0) >= 1.5
-    filing = any(s.kind == "filing" for s in stories)
-    group = move["market_change_pct"]
-    if stories and unusual and busy and (filing or len({s.source for s in stories}) > 1):
-        return "Strong", "An unusual move on heavy volume, with a filing or several sources at the same time."
-    if stories and unusual:
-        return "Likely", "An unusual move, with news about it at the same time."
-    # At least half the move, in the same direction, and big enough to matter.
-    if (group is not None and move["market_count"] >= 5 and abs(group) >= 0.5
-            and group * move["change_pct"] > 0 and abs(group) >= abs(move["change_pct"]) / 2):
-        return "Likely", "Most of its market moved the same way that day."
-    if stories:
-        return "Unclear", "There was news, but the move was within the normal daily range."
-    return "Unclear", "No filing or news that could explain the move was found."
 
 
 def explain_chart(symbol: str) -> dict:
@@ -188,8 +170,25 @@ def coming_up(symbols: list[str] | None = None, days: int = 30, about: str = "")
                    f"I looked {days} days ahead. Companies usually give notice a few days to a month before.")
 
 
+def unusual_moves(codes: list[str]) -> dict:
+    """What moved in an unusual way in the newest session, and what was reported at the same time."""
+    found = [c for code in codes for c in detective.cases(code)["cases"]]
+    facts = []
+    for c in found[:6]:
+        facts.append(Evidence("price", detective.line(c), "Calculated from daily prices", c["date"],
+                              symbol=c["symbol"]))
+        facts += [Evidence("news", e["text"], e["source"], e["time"], e["url"], c["symbol"]) for e in c["evidence"][:1]]
+        if not c["evidence"]:
+            facts.append(Evidence("news", f"{c['name']}: {c['reason']}", "Saved filings and news", symbol=c["symbol"]))
+    if len(found) > 6:
+        facts.append(Evidence("market", f"There are {len(found) - 6} more on the Detective page.", "Detective"))
+    return _answer("Which stocks moved in an unusual way?", facts, length="four or five",
+                   empty="No stock moved in an unusual way in the newest session.")
+
+
 # --- Chat ---
 
+_UNUSUAL = re.compile(r"\b(?:unusual\w*|strange\w*|detective|abnormal\w*)\b", re.I)
 # Needs a word for an event and a word for the future, or "coming up" on its own.
 _EVENT = r"(?:results?|earnings|dividends?|board meetings?|bonus|split|events?)"
 _COMING = re.compile(rf"\b(?:coming up|calendar|upcoming)\b|\b(?:next|this week|this month|tomorrow|when (?:is|are|do|"
@@ -242,6 +241,9 @@ def ask(question: str, symbol: str | None = None) -> dict:
         about = about.pop() if len(about) == 1 else ""
         wanted = stocks or (events.mine() if _MINE.search(question) else None)
         used, result = ["research"], coming_up(wanted, 120 if stocks else days, about)
+    elif not stocks and _UNUSUAL.search(question):
+        codes = [c for c in markets if c in detective.MARKETS] or list(detective.MARKETS)
+        used, result = ["research", "news"], unusual_moves(codes)
     elif stocks:
         used, evidence = ["data", "news"], []
         if len(stocks) == 1 and _WHY.search(question) and not _FORECAST.search(question):

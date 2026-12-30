@@ -85,7 +85,7 @@ def _save_meeting(db, symbol: str, day: str, purpose: str, announced: str, sourc
 def _read_nse(now: datetime) -> list[str]:
     """Read the daily bundles we have not read yet, oldest first."""
     known = {r["symbol"] for r in database.rows("SELECT symbol FROM instruments WHERE market = 'IN'")}
-    saved = database.rows("SELECT value FROM settings WHERE key = 'nse_days'")
+    saved = database.rows("SELECT value FROM settings WHERE key = 'nse_bundles'")
     done = set(json.loads(saved[0]["value"])) if saved else set()
     first = now.date() - timedelta(days=LOOK_BACK)
     done = {d for d in done if d >= first.isoformat()}
@@ -105,6 +105,9 @@ def _read_nse(now: datetime) -> list[str]:
                 for symbol, date_, purpose in found.meetings:
                     if symbol in known and date_ >= day.isoformat():
                         _save_meeting(db, symbol, date_, purpose, day.isoformat(), "NSE", nse_calendar.MEETINGS_PAGE)
+                db.executemany("INSERT OR IGNORE INTO announcements VALUES (?,?,?)",
+                               [(symbol, day.isoformat(), title) for symbol, title in found.announcements
+                                if symbol in known])
                 if not done or day.isoformat() > max(done):  # each bundle lists every share event still ahead
                     db.execute("DELETE FROM events WHERE source = 'NSE' AND date >= ? AND kind NOT IN "
                                "('results','meeting')", (day.isoformat(),))
@@ -119,7 +122,7 @@ def _read_nse(now: datetime) -> list[str]:
                                        "VALUES (?,?,?,?,?,?,'NSE',?)",
                                        (symbol, date_, kind, what, amount, day.isoformat(), nse_calendar.ACTIONS_PAGE))
             done.add(day.isoformat())
-            db.execute("INSERT OR REPLACE INTO settings VALUES ('nse_days', ?)", (json.dumps(sorted(done)),))
+            db.execute("INSERT OR REPLACE INTO settings VALUES ('nse_bundles', ?)", (json.dumps(sorted(done)),))
     return []
 
 
@@ -198,7 +201,7 @@ def mine() -> list[str]:
 
 def read_up_to() -> str | None:
     """The newest day whose NSE notices are in."""
-    saved = database.rows("SELECT value FROM settings WHERE key = 'nse_days'")
+    saved = database.rows("SELECT value FROM settings WHERE key = 'nse_bundles'")
     return max(json.loads(saved[0]["value"]), default=None) if saved else None
 
 

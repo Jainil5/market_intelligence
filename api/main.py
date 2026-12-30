@@ -34,7 +34,7 @@ from engine import (
     screener,
     tax,
 )
-from leo import briefs, client, draft_alert, leo
+from leo import briefs, client, detective, draft_alert, leo
 from sources import news
 
 LOCAL = {"127.0.0.1", "localhost", "::1"}
@@ -257,6 +257,13 @@ def portfolio_history():
 def portfolio_dividends():
     """Dividends on your shares, before tax."""
     return market.plain(returns.dividends())
+
+
+@app.get("/unusual-moves", tags=["market"])
+def unusual_moves(market_code: Annotated[Literal["IN", "US"], Query(alias="market")] = "IN",
+                  days: Annotated[int, Query(ge=1, le=20)] = 1):
+    """Moves far outside a stock's habit, and what was filed or reported at the same time. That is a clue, not proof."""
+    return detective.cases(market_code, days)
 
 
 @app.get("/calendar", tags=["market"])

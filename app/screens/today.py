@@ -4,6 +4,7 @@ import streamlit as st
 
 from app import ui
 from engine import config, database, events, market, portfolio, returns
+from leo import detective
 from sources import news
 
 ui.page("Today")
@@ -102,6 +103,11 @@ if have_prices:
 moves, watch = st.columns(2, gap="large")
 with moves:
     st.subheader("Biggest moves")
+    unusual = detective.cases("IN")["cases"]
+    label = (f"{len(unusual)} unusual in India, "
+             f"{sum(c['mine'] for c in unusual)} that you own or watch")
+    if unusual and st.button(label, type="tertiary", icon=":material/search_insights:"):
+        st.switch_page("screens/detective_page.py")
     where = st.segmented_control("Market", ["IN", "US"], default="IN", required=True, format_func=config.MARKETS.get,
                                  label_visibility="collapsed")
     view = market.overview(where)

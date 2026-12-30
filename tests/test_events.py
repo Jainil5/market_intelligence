@@ -24,6 +24,16 @@ BC = ("SERIES,SYMBOL,SECURITY,RECORD_DT,BC_STRT_DT,BC_END_DT,EX_DT,ND_STRT_DT,ND
       "BE,IOC,Indian Oil,2026-12-30,,,2026-12-31,,,INT DIV - RS 3 PER SH\n"
       "EQ,IOC,Indian Oil,2026-12-30,,,2026-12-31,,,INT DIV - RS 3 PER SH\n")
 
+AN = """COMPANY NAME    SYMBOL    : ANNOUNCEMENTS
+Inox Wind Limited INOXWIND : Bagging/Receiving of orders/contracts  (Sub-para 4-Para B) INOX WIND LIMITED has informed \
+the Exchange about Bagging/Receiving of orders/contracts  (Sub-para 4-Para B)
+Jubilant Ingrevia Limited JUBLINGREA : Press Release JUBLINGREA : Jubilant Ingrevia Limited has informed the Exchange \
+regarding a press release dated December 28, 2026,
+titled "A New Plant"
+ACC Limited ACC : Credit Rating ACC : ACC Limited has informed the Exchange about Credit Rating
+ACC Limited ACC : Credit Rating-XBRL ACC LIMITED has informed the Exchange about Credit Rating
+"""
+
 
 @pytest.fixture
 def nse(monkeypatch):
@@ -53,9 +63,14 @@ def test_read_the_bundle(monkeypatch):
     with zipfile.ZipFile(out, "w") as pack:
         pack.writestr("bm29122026.txt", BM)
         pack.writestr("bc29122026.csv", BC)
+        pack.writestr("an29122026.txt", AN)
     monkeypatch.setattr(nse_calendar, "get", lambda *_, **__: httpx.Response(200, content=out.getvalue()))
     got = nse_calendar.bundle(date(2026, 12, 29))
     assert [(s, d) for s, d, _ in got.meetings] == [("JSWSTEEL", "2027-01-29"), ("SABAR", "2026-12-30")]
+    assert got.announcements == [
+        ("INOXWIND", "Bagging/Receiving of orders/contracts"),
+        ("JUBLINGREA", 'Press Release: a press release dated December 28, 2026, titled "A New Plant"'),
+        ("ACC", "Credit Rating")]
     assert got.actions == [("IOC", "2026-12-31", "INT DIV - RS 3 PER SH")]
 
     def answer(code):
@@ -113,7 +128,7 @@ def test_bse_notice_of_today_with_its_own_link(nse):
 
 def test_a_late_or_broken_day_is_read_again(nse, monkeypatch):
     events.refresh(NOW)
-    assert "2026-12-29" not in database.rows("SELECT value FROM settings WHERE key = 'nse_days'")[0]["value"]
+    assert "2026-12-29" not in database.rows("SELECT value FROM settings WHERE key = 'nse_bundles'")[0]["value"]
     nse["2026-12-29"] = Bundle([("TCS", "2027-01-12", "Financial Results")], [])
     events.refresh(NOW)
     assert coming("TCS")

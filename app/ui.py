@@ -232,6 +232,13 @@ def show_news(items: list[dict], *, by_day: bool = False) -> None:
             st.caption(f"{text(n['source'])} · {time.split(', ')[1] if by_day else time}{text(about)}")
 
 
+def evidence_line(e: dict) -> None:
+    at = e["time"] or ""
+    at = "" if not at else day(at) if len(at) == 10 else moment(at)
+    link = f" · [open original]({e['url']})" if (e["url"] or "").startswith(("https://", "http://")) else ""
+    st.markdown(f"{text(_days(e['text']))}  \n:gray[{text(e['source'])}{', ' if at else ''}{at}]{link}")
+
+
 def _days(words: str) -> str:
     return re.sub(r"\b\d{4}-\d\d-\d\d\b", lambda m: day(m[0]), words)
 

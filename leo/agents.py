@@ -5,13 +5,36 @@ from datetime import UTC, date, datetime, timedelta
 from engine import config, database, forecasts, indicators, market
 from engine.evidence import Evidence
 from engine.text import money, moved
-from sources import news
+from sources import news, nse_calendar
 
 
 def big(value: float, currency: str) -> str:
     """Large reported amounts in the units people use: crore for rupees, billion for dollars."""
     size, unit = (1e7, "crore") if currency == "INR" else (1e9, "billion")
     return f"{money(value / size, currency)} {unit}"
+
+
+def strength(move: dict, stories: list[Evidence]) -> tuple[str, str]:
+    """How well the evidence fits the move. Never a percentage: we do not have that precision."""
+    unusual = (move["times_usual"] or 0) >= 1.5
+    busy = (move["volume_ratio"] or 0) >= 1.5
+    group = move["market_change_pct"]
+    # A filing with a day but no hour may have come after the move, so it is never strong evidence.
+    timed = [s for s in stories if "T" in (s.time or "")]
+    filing = any(s.kind == "filing" for s in timed)
+    if unusual and busy and (filing or len({s.source for s in timed}) > 1):
+        return "Strong", "An unusual move on heavy volume, with a filing or several sources at the same time."
+    if stories and unusual and not timed:
+        return "Likely", "An unusual move, and a filing that day. Its hour is not known, so it may have come later."
+    if stories and unusual:
+        return "Likely", "An unusual move, with news about it at the same time."
+    # At least half the move, in the same direction, and big enough to matter.
+    if (group is not None and move["market_count"] >= 5 and abs(group) >= 0.5
+            and group * move["change_pct"] > 0 and abs(group) >= abs(move["change_pct"]) / 2):
+        return "Likely", "Most of its market moved the same way that day."
+    if stories:
+        return "Unclear", "There was news, but the move was within the normal daily range."
+    return "Unclear", "No filing or news that could explain the move was found."
 
 
 class DataAgent:
@@ -132,7 +155,14 @@ class NewsAgent:
         if close := market.CLOSES.get(info["market"]):
             bell = self._utc(datetime.combine(date.fromisoformat(day), close, start.tzinfo))
             items = [n for n in items if n["kind"] == "news" or n["published_at"] <= bell]
-        return self._evidence(sorted(items, key=lambda n: n["kind"] != "filing")[:limit], info["symbol"])
+        found = self._evidence(sorted(items, key=lambda n: n["kind"] != "filing"), info["symbol"])
+        same_day = datetime.combine(date.fromisoformat(day), datetime.min.time(), start.tzinfo)
+        if not any(n["kind"] == "filing" and n["published_at"] >= self._utc(same_day) for n in items):
+            # BSE's feed only holds the newest filings. NSE's list covers the whole day.
+            found = [Evidence("filing", f"Company filing: {n['title']}", "NSE", day, nse_calendar.NEWS_PAGE,
+                              info["symbol"])
+                     for n in news.announced(info["symbol"], day)] + found
+        return found[:limit]
 
     def recent(self, symbols: list[str] | None, days: int = 7, limit: int = 6) -> list[Evidence]:
         since = self._utc(datetime.now(UTC) - timedelta(days=days))
