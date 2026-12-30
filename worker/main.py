@@ -14,7 +14,7 @@ from datetime import datetime
 
 from apscheduler.schedulers.blocking import BlockingScheduler
 
-from engine import alerts, config, database, download, events, market, notify, portfolio
+from engine import alerts, checkup, config, database, download, events, market, notify, portfolio
 from leo import briefs, detective
 from sources import news
 
@@ -83,6 +83,7 @@ def brief_job(now: datetime | None = None) -> None:
     now = now or datetime.now(briefs.INDIA)
     if now.hour >= 8:
         market.freshen(portfolio.owned_symbols())
+        checkup.watch()
         briefs.make("morning", now.date())
     if now.weekday() == 5 and now.hour >= 9:
         briefs.make("weekly", now.date())

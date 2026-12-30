@@ -39,6 +39,9 @@ CREATE TABLE IF NOT EXISTS actions (
   PRIMARY KEY (symbol, date, kind));
 CREATE TABLE IF NOT EXISTS actions_checked (
   symbol TEXT PRIMARY KEY REFERENCES instruments(symbol), since TEXT NOT NULL, at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS price_checks (  -- suspicious jumps, looked up at NSE. A factor of 1 means it was real
+  symbol TEXT NOT NULL REFERENCES instruments(symbol), date TEXT NOT NULL, before TEXT NOT NULL,
+  seen REAL NOT NULL, factor REAL NOT NULL, reason TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY (symbol, date));
 CREATE TABLE IF NOT EXISTS watchlist_items (
   watchlist TEXT NOT NULL, symbol TEXT NOT NULL REFERENCES instruments(symbol), PRIMARY KEY (watchlist, symbol));
 CREATE TABLE IF NOT EXISTS news_items (

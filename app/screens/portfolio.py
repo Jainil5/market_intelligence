@@ -6,7 +6,7 @@ import streamlit as st
 
 from app import ui
 from brokers import csv_import, tradebook, zerodha
-from engine import config, database, market, portfolio, returns, tax
+from engine import checkup, config, database, market, portfolio, returns, tax
 
 ui.page("Portfolio")
 if message := st.session_state.pop("portfolio_message", None):
@@ -367,6 +367,85 @@ def holdings() -> None:
                + (f" 1 USD = ₹{rate['rate']} on {ui.day(rate['date'])} ({rate['source']})." if rate else ""))
 
 
+def check_up() -> None:
+    with st.spinner("Looking at how your holdings move…"):
+        market.freshen(portfolio.owned_symbols())
+        c = checkup.build()
+    if not c["holdings"]:
+        st.info("None of your holdings has a price yet. Open the Data tab and press “Download data”.")
+        return
+    inr = lambda amount: ui.money(abs(amount), "INR", 0)  # noqa: E731
+    top, swing, alike, worst = c["holdings"][0], c["swing"], c["alike"], c["worst"]
+    first, second, third, fourth = st.columns(4)
+    first.metric("Largest holding", f"{top['share_pct']:.0f}%", help=top["name"])
+    if alike:
+        second.metric(f"Your {alike['holdings']} holdings move like", f"{alike['like_separate']:.1f} separate ones",
+                      help="As many unrelated holdings of equal size would swing this much. It is lower when your "
+                           "holdings rise and fall together, or when one is much larger than the rest.")
+    if swing:
+        third.metric("A usual week, up or down", inr(swing["usual_week"]),
+                     help=f"In half of the past {swing['weeks']} weeks it moved less than this. The worst week lost "
+                          f"{inr(swing['worst_week'])}.")
+    if worst:
+        fourth.metric("Worst fall since " + ui.day(c["tested_since"]).split(" ", 1)[1], f"-{inr(worst['amount'])}",
+                      help=f"If you had held today's mix: {worst['pct']:.0f}% from {ui.day(worst['from'])} to "
+                           f"{ui.day(worst['to'])}")
+
+    st.subheader("Where your money is")
+    big = c["sectors"] and max(c["sectors"].items(), key=lambda kv: kv[1])
+    st.markdown(ui.text(f"{top['name']} is {top['share_pct']:.0f}% of your money. " + (
+        f"Your three largest holdings are {c['top_three_pct']:.0f}%. " if len(c["holdings"]) > 3 else "")
+        + f"The largest sector is {big[0]}, with {big[1]:.0f}%."))
+    caused = swing["caused_pct"] if swing else {}
+    ui.table([{"Name": h["name"], "Sector": h["sector"], "Value": h["value"],
+               "Share of your money": h["share_pct"],
+               **({"Share of the ups and downs": caused.get(h["symbol"])} if swing else {})} for h in c["holdings"]],
+             {"Value": "money0", "Share of your money": "percent",
+              **({"Share of the ups and downs": "percent"} if swing else {})},
+             symbols=[h["symbol"] for h in c["holdings"]], key="checkup-holdings")
+    if swing:
+        st.caption("Ups and downs: how much of the weekly swings of your total each holding caused. A minus means it "
+                   "usually moved the other way and made them smaller.")
+
+    if c["falls"]:
+        st.subheader("If a bad market came again")
+        st.markdown("The Nifty 50's deepest falls in the prices saved here, and what the holdings you have today would "
+                    "have done in the same days.")
+        ui.table([{"From": f["from"], "To": f["to"], "Nifty 50": f["nifty_pct"], "Your holdings": f["pct"],
+                   "In rupees": f["amount"], "Lost most": f["hardest"][0]["name"] if f["hardest"] else "–"}
+                  for f in c["falls"]],
+                 {"From": "date", "To": "date", "Nifty 50": "change", "Your holdings": "change", "In rupees": "gain0"})
+        if new := sorted({name for f in [*c["falls"], worst] if f for name in f["assumed"]}):
+            st.caption(f"{', '.join(new)} had no prices for some of these days. There, it is counted as moving with "
+                       "the Nifty 50.")
+
+    if alike:
+        st.subheader("What moves together")
+        if alike["pairs"]:
+            ui.table([{"One": p["a_name"], "Other": p["b_name"], "How alike": p["match"]} for p in alike["pairs"]],
+                     {"How alike": "number"})
+            st.caption("1 means they always rose and fell together, 0 means no link. Pairs from "
+                       f"{checkup.ALIKE} up are listed.")
+        else:
+            st.write("No two of your holdings moved closely together in the past two years.")
+
+    st.subheader("Tell me when one stock gets large")
+    share, save, _ = st.columns([2, 1, 3], vertical_alignment="bottom")
+    chosen = share.number_input("Largest share of your money, %", 1, 99,
+                                int(c["limit_pct"]) if c["limit_pct"] else None,
+                                placeholder="Off", help="You get a message when a stock grows past this. Clear it to "
+                                                        "turn it off. Index funds are not counted.")
+    if save.button("Save", key="save-limit", width="stretch"):
+        checkup.set_limit(chosen)
+        st.session_state["portfolio_message"] = (
+            f"You will get a message when a stock is above {chosen}% of your money." if chosen else
+            "The message about large holdings is off.")
+        st.rerun()
+    for m in c["not_counted"]:
+        st.warning(f"{m['symbol']}: {m['reason']}")
+    st.caption(" ".join(c["notes"]) + " This describes your portfolio. It is not advice.")
+
+
 def trades() -> None:
     history = portfolio.transactions()[::-1]
     only = st.selectbox("Stock", ["All", *sorted({t["symbol"] for t in history})], width=320)
@@ -409,8 +488,8 @@ if not portfolio.transactions():
     st.write("Add what you own to see its value, your return and your dividends.")
     add_or_import()
     st.stop()
-names = {"Holdings": holdings, "Against the Nifty 50": against_nifty, "Dividends": dividends, "Tax": taxes,
-         "Trades": trades, "Add or import": add_or_import}
+names = {"Holdings": holdings, "Check-up": check_up, "Against the Nifty 50": against_nifty, "Dividends": dividends,
+         "Tax": taxes, "Trades": trades, "Add or import": add_or_import}
 for tab, draw in zip(st.tabs(list(names), on_change="rerun", key="portfolio-tab"), names.values(), strict=True):
     if tab.open:  # the others are not worked out until they are looked at
         with tab:

@@ -4,7 +4,7 @@ from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import UTC, datetime, timedelta
 
-from engine import config, database, events, market
+from engine import config, database, events, jumps, market
 from sources import yahoo
 from sources.base import SourceError
 
@@ -52,7 +52,8 @@ def prices(symbols: Iterable[str] | None = None, everything: bool = False,
     except SourceError as e:
         failures.append(f"USD/INR: {e}")
     wanted = list(symbols or [r["symbol"] for r in database.rows("SELECT symbol FROM tracked ORDER BY symbol")])
-    return failures + _each("Prices", [s for s in wanted if everything or market.is_old(s)], market.refresh, progress)
+    failures += _each("Prices", [s for s in wanted if everything or market.is_old(s)], market.refresh, progress)
+    return failures + jumps.check(progress)
 
 
 def facts(progress: Progress | None = None) -> list[str]:

@@ -21,6 +21,7 @@ from brokers import csv_import, tradebook
 from engine import (
     alerts,
     backtest,
+    checkup,
     compare,
     config,
     database,
@@ -265,6 +266,19 @@ def portfolio_returns():
     """Your return a year, against the same money put into the Nifty 50 on the same days."""
     market.freshen(["NIFTY50", *portfolio.owned_symbols()])
     return market.plain(returns.against_nifty())
+
+
+@app.get("/portfolio/checkup", tags=["portfolio"])
+def portfolio_checkup():
+    """How the money is spread, what moves together, and what bad markets would have done to today's holdings."""
+    market.freshen(portfolio.owned_symbols())
+    return market.plain(checkup.build())
+
+
+@app.put("/portfolio/limit", tags=["portfolio"])
+def largest_share(percent: Annotated[Decimal | None, Query(ge=1, le=99)] = None):
+    """Send a message when one stock grows past this share of the portfolio. Leave it out to turn that off."""
+    return {"limit_pct": market.plain(checkup.set_limit(percent))}
 
 
 @app.get("/portfolio/history", tags=["portfolio"])

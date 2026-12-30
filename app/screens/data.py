@@ -8,7 +8,7 @@ import streamlit as st
 from app import ui
 from brokers import zerodha
 from connector.setup import server
-from engine import config, database, download, jobs, notify
+from engine import config, database, download, jobs, jumps, notify
 from leo import client
 
 ui.page("Data")
@@ -35,6 +35,12 @@ with prices:
             """SELECT market, COUNT(*) AS n, COUNT(newest) AS priced, MAX(newest) AS newest FROM (SELECT market,
                (SELECT MAX(date) FROM candles c WHERE c.symbol = t.symbol) AS newest FROM tracked t)
                GROUP BY market ORDER BY market DESC""")]), hide_index=True)
+    if fixed := jumps.corrections():
+        with st.expander(f"Prices corrected with NSE's own files: {len({f['symbol'] for f in fixed})} stocks"):
+            st.write("Yahoo's history has false jumps on these days. Prices before them were restated, so they no "
+                     "longer look like crashes in charts and yearly changes.")
+            ui.table([{"Name": f["name"], "Day": f["date"], "Older prices multiplied by": f"{f['factor']:.4g}",
+                       "Because of": f["why"].removeprefix("a ").capitalize()} for f in fixed], {"Day": "date"})
 
 if running.open:
     with running:

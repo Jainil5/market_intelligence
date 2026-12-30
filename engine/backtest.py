@@ -12,7 +12,7 @@ from itertools import pairwise
 import numpy as np
 import pandas as pd
 
-from engine import database, indicators, market, returns
+from engine import database, indicators, jumps, market, returns
 
 START = 100_000  # rupees, or dollars for a US stock
 COST_PCT = 0.2  # of each purchase and each sale
@@ -195,7 +195,10 @@ def run(symbol: str, rule: str, given: dict[str, int] | None = None, cost_pct: f
         notes.append("Dividends are counted, before tax." if known and paid.any() else
                      "It paid no dividends in this time." if known else
                      "The stock's dividends could not be looked up, so they are left out for the rule and for holding.")
-        notes.append("If the company split off a part of itself, that looks like a fall in price here.")
+        notes.append("If the company split off a small part of itself, that can look like a fall in price here.")
+        if broken := [c["date"] for c in jumps.corrections(symbol) if c["reason"] == "breakup" and c["date"] > days[0]]:
+            notes.append(f"The company was broken up on {broken[0]}. Prices before that are lowered to match, as if "
+                         "the new company's shares were put back into this one.")
     if jump:
         notes.insert(0, f"The test starts after {jump['date']}. The price changed by {jump['change_pct']:+.0f}% that "
                      "day, which is nearly always a split or a break-up that the price source missed.")

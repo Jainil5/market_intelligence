@@ -14,7 +14,19 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from pydantic import BaseModel, Field
 
-from engine import backtest, config, database, events, forecasts, indicators, market, portfolio, returns, screener
+from engine import (
+    backtest,
+    checkup,
+    config,
+    database,
+    events,
+    forecasts,
+    indicators,
+    market,
+    portfolio,
+    returns,
+    screener,
+)
 from engine.evidence import as_dicts, number
 from leo import detective, leo
 from sources import news
@@ -191,6 +203,14 @@ def get_portfolio():
     return market.plain({**portfolio.summary(), "against_nifty50": returns.against_nifty()})
 
 
+@tool
+def get_portfolio_checkup():
+    """How the user's money is spread, which holdings move together or cause the swings, and what today's holdings would
+    have lost in past bad markets. Describe it with its notes. Do not say what to buy or sell."""
+    market.freshen(portfolio.owned_symbols())
+    return market.plain(checkup.build())
+
+
 TOOLS = [search_instruments, get_quote, get_price_history, get_calendar, research_stock, why_did_it_move, backtest_rule,
          get_unusual_moves, get_market, scan_market, get_news, get_forecast, get_data_status]
 
@@ -202,7 +222,7 @@ def shares_portfolio() -> bool:
 def build() -> MCPServer:
     server = MCPServer("market-intelligence", title="Market Intelligence", instructions=INSTRUCTIONS,
                        log_level="WARNING")
-    for function in [*TOOLS, *([get_portfolio] if shares_portfolio() else [])]:
+    for function in [*TOOLS, *([get_portfolio, get_portfolio_checkup] if shares_portfolio() else [])]:
         server.tool(annotations=ToolAnnotations(read_only_hint=True))(function)
     return server
 

@@ -46,7 +46,7 @@ mi pipeline            # Spark: check old forecasts, retrain if needed, make new
 | Tab | What is in it |
 |---|---|
 | Today | Your profit against the Nifty 50, markets, biggest moves, watchlist, news about what you own |
-| Portfolio | Holdings, return against the Nifty 50, dividends, capital gains for tax, trades, adding and importing |
+| Portfolio | Holdings, a check-up of how your money is spread, return against the Nifty 50, dividends, capital gains for tax, trades, adding and importing |
 | Stock | Chart, why it moved, company numbers, dividends, news, forecast |
 | Compare | Up to five stocks, indices or coins on one chart, and whether they move together |
 | Screener | Stocks that match your filters |
@@ -123,7 +123,7 @@ itself, so nothing needs to be left running. It then has these tools, all read-o
 | `get_market`, `scan_market` | A whole market: summary, or the stock screener |
 | `get_news`, `get_forecast` | Headlines and filings; model estimates with their track record |
 | `get_data_status` | What is saved and how fresh it is |
-| `get_portfolio` | Your holdings. **Off** unless you set `MI_MCP_PORTFOLIO` to `1` |
+| `get_portfolio`, `get_portfolio_checkup` | Your holdings and how they are spread. **Off** unless you set `MI_MCP_PORTFOLIO` to `1` |
 
 What Claude reads is sent to Anthropic. That is why the portfolio is off by default. The connector works with Claude
 on this computer (Claude Desktop and Claude Code), not with claude.ai in a browser.
@@ -148,6 +148,25 @@ found". News at the same time is a clue, not proof.
 After 19:10 (Indian time) the worker sends one message if a stock you own or watch is on the list. US stocks follow the
 next morning. The list of filings comes from the file NSE publishes each trading day. It gives the day of a filing but not
 the hour. Moves from before you first ran the app can only be checked for the past 35 days.
+
+### Portfolio check-up
+
+**Portfolio**, then **Check-up**, describes the mix you own now. It never says what to do about it.
+
+- **Where your money is:** the share of each stock and sector, and how much of the weekly ups and downs each one causes.
+- **What moves together:** pairs of holdings that rise and fall at the same time, over the past two years.
+- **If a bad market came again:** what today's holdings would have done in the Nifty 50's three deepest falls in the
+  saved prices. A stock that was not listed yet is counted as moving with the index, and named.
+- **When one stock gets large:** choose a share, and the worker sends one message when a stock grows past it.
+
+These are estimates from past prices. The next fall can be worse.
+
+### Corrected prices
+
+Yahoo's history has some false jumps in Indian stocks. After each download, suspicious days are compared with the prices
+NSE itself published. Older prices are then restated where a split or bonus was missed, or where the company was broken up.
+The Data tab lists every correction. Break-ups that move the price by less than 20% are not noticed. US prices are not
+checked.
 
 ### Backtesting
 

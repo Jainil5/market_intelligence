@@ -7,7 +7,7 @@ and its answer is shown only if it passes leo/checks.py. Without the AI, the evi
 import json
 import re
 
-from engine import config, database, events, market, portfolio, returns, tax
+from engine import checkup, config, database, events, market, portfolio, returns, tax
 from engine.evidence import Evidence, as_dicts, number
 from engine.text import money, moved
 from leo import checks, client, detective, prompts
@@ -126,6 +126,34 @@ def my_return() -> dict:
                    [Evidence("portfolio", f, "Your trades and Nifty 50 closes") for f in facts])
 
 
+def my_checkup() -> dict:
+    """How is my money spread, and what would a bad market do to it?"""
+    market.freshen(portfolio.owned_symbols())
+    c = checkup.build()
+    if not c["holdings"]:
+        return _answer("", [], empty="There are no priced holdings yet.")
+    inr = lambda amount: money(abs(amount), "INR", 0)  # noqa: E731
+    top = c["holdings"][0]
+    sector, share = max(c["sectors"].items(), key=lambda kv: kv[1])
+    facts = [f"{top['name']} is {top['share_pct']:.0f}% of your money. The largest sector is {sector}, with "
+             f"{share:.0f}%."]
+    if c["alike"]:
+        facts.append(f"Your {c['alike']['holdings']} holdings swing like about {c['alike']['like_separate']:.1f} "
+                     "unrelated ones of equal size.")
+    if c["swing"]:
+        symbol, part = max(c["swing"]["caused_pct"].items(), key=lambda kv: kv[1])
+        name = next(h["name"] for h in c["holdings"] if h["symbol"] == symbol)
+        facts.append(f"In a usual week your total moves by about {inr(c['swing']['usual_week'])}. {name} caused "
+                     f"{part:.0f}% of the ups and downs.")
+    if c["falls"]:
+        f = c["falls"][0]
+        facts.append(f"From {f['from']} to {f['to']} the Nifty 50 changed by {f['nifty_pct']:.0f}%. Today's holdings "
+                     f"would have {'lost' if f['amount'] < 0 else 'gained'} {inr(f['amount'])} "
+                     f"({f['pct']:+.0f}%).")
+    return _answer("How risky is my portfolio?",
+                   [Evidence("portfolio", f, "Your holdings and saved prices") for f in facts], length="three or four")
+
+
 def my_dividends() -> dict:
     d = returns.dividends()
     if not d["payments"]:
@@ -196,6 +224,8 @@ _COMING = re.compile(rf"\b(?:coming up|calendar|upcoming)\b|\b(?:next|this week|
 
 _MINE = re.compile(r"\b(?:my|portfolio|holdings?|i own|did i|have i|i got|am i|do i|i beat|i made)\b", re.I)
 _RETURN = re.compile(r"\b(?:returns?|xirr|cagr|beat\w*|against|versus|vs|compared?|outperform\w*)\b", re.I)
+_RISK = re.compile(r"\b(?:risk\w*|diversif\w*|concentrat\w*|spread|crash\w*|bear market|bad market|check-?\s?up|"
+                   r"too much|safe)\b", re.I)
 _TAX = re.compile(r"\b(?:tax\w*|capital gains?|ltcg|stcg)\b", re.I)
 _MARKET = {"IN": r"\b(?:india\w*|nifty|sensex|nse|bse)\b", "US": r"\b(?:us|usa|america\w*|wall street|s&p|nasdaq)\b",
            "CRYPTO": r"\bcrypto\w*\b"}
@@ -261,6 +291,8 @@ def ask(question: str, symbol: str | None = None) -> dict:
             used, result = ["data"], my_tax()
         elif re.search(r"\bdividends?\b", question, re.I):
             used, result = ["data"], my_dividends()
+        elif _RISK.search(question):
+            used, result = ["data"], my_checkup()
         elif _RETURN.search(question):
             used, result = ["data"], my_return()
         else:

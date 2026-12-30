@@ -2,7 +2,7 @@ import pandas as pd
 import streamlit as st
 
 from app import ui
-from engine import config, database, events, forecasts, indicators, market, portfolio, screener
+from engine import config, database, events, forecasts, indicators, jumps, market, portfolio, screener
 from engine.text import money
 from leo import leo
 from sources import news
@@ -45,6 +45,8 @@ with st.container(key="hero"):
              yours_word=f"You paid {ui.money(held['average_price'], currency)} on average" if held else "")
     st.caption(ui.text(f"{config.MARKETS[info['market']]}, {info['sector']}. {quote['status'].capitalize()} price, "
                        f"{ui.when(quote)}, from {quote['source']}."))
+    for fix in jumps.corrections(symbol):
+        st.caption(f"Prices before {ui.day(fix['date'])} are restated because of {fix['why']}.")
 if soon := events.upcoming([symbol], 120):
     st.markdown("**Coming up:** " + ui.text("; ".join(
         f"{e['what']}, {'around ' if e['kind'] == 'expected' else ''}{ui.day(e['date'])}" for e in soon[:3])))

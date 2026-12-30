@@ -12,7 +12,7 @@ from decimal import Decimal
 
 import pandas as pd
 
-from engine import database, market, portfolio
+from engine import database, jumps, market, portfolio
 from engine.portfolio import ZERO
 
 WITHOUT_DIVIDENDS = "Dividends are left out on both sides, because the Nifty 50's are not known that far back."
@@ -291,6 +291,10 @@ def history() -> dict:
         # Saved prices are restated for splits, so count units the same way.
         for r in database.rows("SELECT date, value FROM actions WHERE symbol = ? AND kind = 'split'", (symbol,)):
             price[at < r["date"]] *= r["value"]
+        # They are also restated for break-ups. The user's shares were worth the full price until then.
+        for c in jumps.corrections(symbol):
+            if c["reason"] == "breakup":
+                price[at < c["date"]] /= c["factor"]
         units = pd.Series(0.0, at)
         for (s, _), transactions in g["groups"].items():
             if s == symbol:

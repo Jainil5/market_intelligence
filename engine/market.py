@@ -11,7 +11,7 @@ from zoneinfo import ZoneInfo
 
 import pandas as pd
 
-from engine import config, database, indicators
+from engine import config, database, indicators, jumps
 from sources import crypto, yahoo
 from sources.base import SourceError
 
@@ -46,6 +46,7 @@ def save_candles(symbol: str, candles: pd.DataFrame, source: str) -> int:
     good = good.drop_duplicates("date", keep="last")
     if good.empty:
         raise SourceError(f"{source} returned no usable candles for {symbol}")
+    good = jumps.correct(symbol, good)
     values = [(symbol, r.date, r.open, r.high, r.low, r.close, 0 if pd.isna(r.volume) else r.volume, source)
               for r in good.itertuples()]
     with database.connect() as db:
