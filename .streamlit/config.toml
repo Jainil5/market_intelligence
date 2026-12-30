@@ -12,11 +12,13 @@ gatherUsageStats = false
 [theme]
 font = "'Anek Latin', sans-serif"
 headingFont = "'Anek Latin', sans-serif"
-baseFontSize = 17
+baseFontSize = 16
 headingFontWeights = [600, 600, 600]
-headingFontSizes = ["2.1rem", "1.5rem", "1.2rem"]
-metricValueFontSize = "1.8rem"
-baseRadius = "small"
+headingFontSizes = ["2.5rem", "1.55rem", "1.2rem"]
+metricValueFontSize = "1.9rem"
+metricValueFontWeight = 500
+baseRadius = "10px"
+buttonRadius = "10px"
 
 [[theme.fontFaces]]
 family = "Anek Latin"
@@ -31,15 +33,19 @@ weight = "100 800"
 unicodeRange = "U+0100-0130, U+0132-02BA, U+20B9"
 
 [theme.light]
-primaryColor = "#4050c8"
+primaryColor = "#3a4ac0"
 backgroundColor = "#ffffff"
-secondaryBackgroundColor = "#f2f4fa"
-textColor = "#1b2440"
-borderColor = "#d9deeb"
+secondaryBackgroundColor = "#f3f5fa"
+textColor = "#141b30"
+borderColor = "#dfe3ee"
+dataframeBorderColor = "#eceff6"
+dataframeHeaderBackgroundColor = "#ffffff"
 
 [theme.dark]
-primaryColor = "#6675ea"
-backgroundColor = "#141c2e"
-secondaryBackgroundColor = "#1e2840"
-textColor = "#e6e9f2"
-borderColor = "#33405c"
+primaryColor = "#7583f0"
+backgroundColor = "#0d1220"
+secondaryBackgroundColor = "#182036"
+textColor = "#e9ecf5"
+borderColor = "#2a344f"
+dataframeBorderColor = "#1c2540"
+dataframeHeaderBackgroundColor = "#0d1220"

@@ -328,13 +328,12 @@ def holdings() -> None:
         market.freshen(["NIFTY50", *portfolio.owned_symbols()])
     summary = portfolio.summary()
     total = summary["total"]
-    for column, (label, value, delta) in zip(st.columns(4), [
-        ("Value", ui.money(total["value"], "INR", 0), None),
-        ("Change in the latest session", ui.signed(total["today_change"], places=0), None),
-        ("Paper profit", ui.signed(total["paper_profit"], places=0), ui.pct(total["paper_profit_pct"])),
-        ("Booked profit", ui.signed(total["booked_profit"], places=0), None),
-    ], strict=True):
-        column.metric(label, value, delta)
+    with st.container(key="hero"):
+        ui.hero("Portfolio value", ui.money(total["value"], "INR", 0), ui.signed(total["today_change"], places=0),
+                total["today_change"], "in the latest session", [
+                    ("Paper profit", ui.signed(total["paper_profit"], places=0), ui.pct(total["paper_profit_pct"]),
+                     total["paper_profit"]),
+                    ("Booked profit", ui.signed(total["booked_profit"], places=0), "", None)])
     for m in summary["not_in_total"]:
         st.warning(f"{m['symbol']}: {m['reason']}")
 
@@ -359,10 +358,10 @@ def holdings() -> None:
                    + (f" Prices: {status.pop()}." if len(status) == 1 and len(priced) == len(open_holdings) else ""))
 
     parts = {label: split for label, split in summary["split_pct"].items() if len(split) > 1}  # 100% says nothing
-    for column, (label, split) in zip(st.columns(3), parts.items(), strict=False):
-        column.markdown(f"**By {label}**")
-        for name, share in split.items():
-            column.progress(min(float(share) / 100, 1.0), text=f"{config.MARKETS.get(name, name)}: {share:.1f}%")
+    for column, (label, split) in zip(st.columns(max(len(parts), 1), gap="large"), parts.items(), strict=False):
+        with column:
+            st.subheader(f"By {label}")
+            ui.shares([(config.MARKETS.get(name, name), float(share)) for name, share in split.items()])
     rate = summary["usd_inr"]
     st.caption(" ".join(summary["notes"])
                + (f" 1 USD = ₹{rate['rate']} on {ui.day(rate['date'])} ({rate['source']})." if rate else ""))

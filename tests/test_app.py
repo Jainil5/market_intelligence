@@ -45,7 +45,7 @@ def test_watch_a_stock_and_see_it_today(give_prices):
     assert not screen.exception and any(b.label == "Stop watching" for b in screen.button)
     today = AppTest.from_file(str(PAGES / "today.py"), default_timeout=60).run()
     assert not today.exception and any(
-        "Tata Consultancy Services Ltd." in list(d.value.get("Name", [])) for d in today.dataframe)
+        (b.key or "").startswith("open-watched-") and "Tata Consultancy" in b.label for b in today.button)
 
 
 def test_today_starts_with_the_answer(give_prices):
@@ -54,7 +54,7 @@ def test_today_starts_with_the_answer(give_prices):
     portfolio.add(symbol="TCS", type="buy", quantity=10, price=100, date=day(300))
     screen = AppTest.from_file(str(PAGES / "today.py"), default_timeout=60).run()
     assert not screen.exception
-    assert screen.header[0].value.replace("\\", "").startswith("Your trades have made ₹500 since")
+    assert any("Your trades have made ₹500 since" in h.proto.body for h in screen.get("html"))
 
 
 def test_tables_keep_numbers_and_write_them_the_indian_way(monkeypatch):
@@ -136,3 +136,9 @@ def test_a_forecast_job_that_dies_is_reported(monkeypatch):
 def test_no_folder_that_streamlit_takes_over():
     """With app/pages, the first visit after a start says "Page not found" on every tab but Today."""
     assert not (config.ROOT / "app" / "pages").exists()
+
+
+def test_index_prices_alone_do_not_finish_the_set_up(give_prices):
+    give_prices("NIFTY50", [100.0] * 5)
+    screen = AppTest.from_file(str(PAGES / "today.py"), default_timeout=60).run()
+    assert not screen.exception and any("download prices" in m.value for m in screen.markdown)

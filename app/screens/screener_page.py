@@ -28,7 +28,10 @@ def label(name: str) -> str:
 code = st.segmented_control("Market", list(SCALE), default="IN", required=True, format_func=config.MARKETS.get)
 scale = SCALE[code][0]
 st.pills("Start from an example", list(EXAMPLES), key="example", on_change=use_example)
-chosen = st.multiselect("Filters", list(FIELDS), key="fields", format_func=label, placeholder="Add a filter")
+by_number, by_sector = st.columns(2)
+chosen = by_number.multiselect("Filters", list(FIELDS), key="fields", format_func=label, placeholder="Add a filter")
+sectors = by_sector.multiselect("Sectors", sorted({r["sector"] for r in database.rows(
+    "SELECT DISTINCT sector FROM tracked WHERE market = ? AND sector != 'Index'", (code,))}), placeholder="All")
 filters = {}
 for name in chosen:
     text, low, high = st.columns([2, 1, 1], vertical_alignment="bottom")
@@ -37,8 +40,6 @@ for name in chosen:
     limits = [box.number_input(words, value=None, key=f"{side}-{name}", placeholder="any")
               for box, words, side in ((low, "At least", "low"), (high, "At most", "high"))]
     filters[name] = tuple(None if v is None else v * by for v in limits)
-sectors = st.multiselect("Sectors", sorted({r["sector"] for r in database.rows(
-    "SELECT DISTINCT sector FROM tracked WHERE market = ? AND sector != 'Index'", (code,))}), placeholder="All")
 
 try:
     result = screener.screen(code, filters, sectors, sort_by=chosen[0] if chosen else "market_cap")

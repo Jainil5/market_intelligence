@@ -28,22 +28,23 @@ if not quote or bars.empty:
 held = next((p for p in portfolio.positions() if p["symbol"] == symbol and p["quantity"]), None)
 year = bars.tail(365 if info["market"] == "CRYPTO" else 250)
 unit = "points" if info["sector"] == "Index" else currency
-st.title(info["name"])
-now, span = st.columns([1, 2], gap="large", vertical_alignment="center")
-now.metric("Price", ui.money(quote["price"], unit), ui.pct(quote["change_pct"]), label_visibility="collapsed")
 low, high = float(year["low"].min()), float(year["high"].max())
-with span:
+facts = []
+if held:
+    worth = held["quantity"] * quote["price"]
+    gain = worth - held["cost"]
+    facts = [(f"You own {held['quantity'].normalize():f}", ui.money(worth, currency, 0), "", None),
+             ("Paper profit", ui.signed(gain, currency, 0),
+              ui.pct(gain / held["cost"] * 100) if held["cost"] else "", gain)]
+with st.container(key="hero"):
+    ui.hero(info["name"], ui.money(quote["price"], unit), ui.pct(quote["change_pct"]), quote["change_pct"],
+            "in the latest session", facts, title=True)
     ui.track(low, high, float(quote["price"]),
              (f"Year's low {ui.money(low, unit)}", f"Year's high {ui.money(high, unit)}"), "",
              yours=float(held["average_price"]) if held else None,
              yours_word=f"You paid {ui.money(held['average_price'], currency)} on average" if held else "")
-about = (f"{config.MARKETS[info['market']]}, {info['sector']}. {quote['status'].capitalize()} price, "
-         f"{ui.when(quote)}, from {quote['source']}.")
-if held:
-    worth = held["quantity"] * quote["price"]
-    about = (f"You own {held['quantity'].normalize():f}, worth {ui.money(worth, currency, 0)}, "
-             f"{ui.signed(worth - held['cost'], currency, 0)} on what you paid. {about}")
-st.caption(ui.text(about))
+    st.caption(ui.text(f"{config.MARKETS[info['market']]}, {info['sector']}. {quote['status'].capitalize()} price, "
+                       f"{ui.when(quote)}, from {quote['source']}."))
 if soon := events.upcoming([symbol], 120):
     st.markdown("**Coming up:** " + ui.text("; ".join(
         f"{e['what']}, {'around ' if e['kind'] == 'expected' else ''}{ui.day(e['date'])}" for e in soon[:3])))
