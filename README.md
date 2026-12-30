@@ -55,6 +55,7 @@ mi pipeline            # Spark: check old forecasts, retrain if needed, make new
 | Forecasts | Model estimates and how often they were right |
 | Detective | Stocks that moved far more than usual, and what was filed or reported around that time |
 | Backtest | How a simple rule would have done on past prices, on one stock and on every stock |
+| Replay | Practice on old charts: guess what came next, and see how often you were right |
 | Calendar | Results, board meetings, dividends, bonuses and splits that are coming up |
 | Alerts | Alerts, morning briefs, weekly reports and reminders |
 | Data | Which stocks to follow, downloads, what is running, connections |
@@ -176,8 +177,27 @@ the S&P 500). There are three rules: follow the trend, buy the dip, and buy new 
 - A rule decides on the closing price and trades at the next day's opening price, so it never uses the future.
 - Each buy and each sale costs 0.2%, which you can change. Dividends are counted for one stock, tax is not.
 - "On every stock" runs the same rule on everything you follow. One good result is easy to find by luck.
+- "Report" saves the whole test as a web page you can print to PDF, or as Excel.
+- Leo answers questions such as "Would buying the dip have worked on TCS?"
 - Companies that dropped out of the index are missing, so results look better than they really were.
 - If a price jumps by more than any real move, because a split is missing at the source, the test starts after it.
+
+### Back up what you entered
+
+Prices can be downloaded again. Your trades, notes, alerts and choices cannot. The worker saves them once a day in the
+`backups` folder next to the database, and keeps the last 14 days and one for each month. A backup on the same computer
+is lost with it, so open **Data**, then **Backup**, and add a folder on a USB drive or one that syncs to the cloud.
+
+```bash
+mi backup
+```
+
+```bash
+mi restore path/to/market-intelligence-2026-12-30.json
+```
+
+Restoring shows what is in the file, asks first, and saves what is there now. A backup has no API keys, and it is not
+encrypted. **Portfolio**, then **Trades**, saves your trades as Excel.
 
 ### Alerts and briefs
 
@@ -340,7 +360,6 @@ broker's tax report. It does not work out the tax you owe.
 ## Not built yet
 
 - Angel One sync
-- Chart replay
 
 ## Development
 

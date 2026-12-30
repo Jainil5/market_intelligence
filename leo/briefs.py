@@ -2,7 +2,7 @@
 
 from datetime import UTC, date, datetime, timedelta
 
-from engine import config, database, events, forecasts, market, notify, portfolio
+from engine import checkup, config, database, events, forecasts, market, notify, portfolio
 from engine.text import money, moved
 from sources import news
 
@@ -21,6 +21,26 @@ def _portfolio(changes: dict[str, float], period: str) -> list[str]:
                      + ", ".join(f"{h['name']} {moved(changes[h['symbol']])}" for h in ranked[:3]) + ".")
     if summary["not_in_total"]:
         lines.append("Not fully counted: " + ", ".join(sorted({m["symbol"] for m in summary["not_in_total"]})) + ".")
+    return lines
+
+
+def _mix(changes: dict[str, float]) -> list[str]:
+    """How the portfolio is spread, and how this week compares with a usual one."""
+    c = checkup.build()
+    if not c["holdings"]:
+        return []
+    top = c["holdings"][0]
+    lines = [f"Largest holding: {top['name']}, {top['share_pct']:.0f}% of your money"]
+    held = {h["symbol"]: float(h["value"]) for h in c["holdings"]}
+    if len(held) > 1 and held.keys() <= changes.keys():
+        before = {s: v / (1 + changes[s] / 100) for s, v in held.items()}
+        share = before[top["symbol"]] / sum(before.values()) * 100
+        lines[0] += f". With the shares you have now, it was {share:.0f}% a week ago"
+        if c["swing"]:
+            moved_by = sum(held.values()) - sum(before.values())
+            lines.append(f"Prices moved your total by {money(moved_by, 'INR', 0)} this week. A usual week is about "
+                         f"{money(c['swing']['usual_week'], 'INR', 0)} up or down.")
+    lines[0] += "."
     return lines
 
 
@@ -77,7 +97,8 @@ def morning(today: date) -> str:
 
 def weekly(today: date) -> str:
     changes = _week_changes(today)
-    lines = _portfolio(changes, "over the past week") + _markets(changes) + _coming_up(today) + _own_news(7, 8)
+    lines = (_portfolio(changes, "over the past week") + _mix(changes) + _markets(changes) + _coming_up(today)
+             + _own_news(7, 8))
     fired = database.rows("SELECT COUNT(*) AS n FROM notifications WHERE kind = 'alert' AND created_at >= ?",
                           ((datetime.now(UTC) - timedelta(days=7)).isoformat(timespec="seconds"),))[0]["n"]
     if fired:

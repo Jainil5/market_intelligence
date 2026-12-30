@@ -7,7 +7,7 @@ and its answer is shown only if it passes leo/checks.py. Without the AI, the evi
 import json
 import re
 
-from engine import checkup, config, database, events, market, portfolio, returns, tax
+from engine import backtest, checkup, config, database, events, market, portfolio, returns, tax
 from engine.evidence import Evidence, as_dicts, number
 from engine.text import money, moved
 from leo import checks, client, detective, prompts
@@ -154,6 +154,34 @@ def my_checkup() -> dict:
                    [Evidence("portfolio", f, "Your holdings and saved prices") for f in facts], length="three or four")
 
 
+def try_rule(question: str, symbol: str | None, code: str = "IN") -> dict:
+    """Would a simple rule have worked? On one stock, or on every followed stock of a market."""
+    rule = next((r for r, words in _RULES.items() if re.search(words, question, re.I)), "trend")
+    facts = []
+    try:
+        if symbol:
+            r = backtest.run(symbol, rule)
+            code, unit = database.instrument(symbol)["market"], r["currency"]
+            became = lambda k: money(r["results"][k]["became"], unit, 0)  # noqa: E731
+            facts += [f"The rule tested: {r['rule_text']}",
+                      f"From {r['since']} to {r['until']}, {money(r['started_with'], unit, 0)} in {r['name']} became "
+                      f"{became('rule')} with the rule and {became('hold')} by just holding"
+                      + (f". In the {r['index_name']} it became {became('index')}." if r["index_name"] else "."),
+                      f"The rule finished {r['trades_finished']} trades, {r['trades_with_profit']} of them with a "
+                      "profit." + (" That is too few to tell a good rule from luck." if r["too_few_trades"] else "")]
+        if code in backtest.INDEX and (w := backtest.everywhere(code, rule))["stocks"]:
+            if not symbol:
+                facts.append(f"The rule tested: {w['rule_text']}")
+            facts.append(f"The rule beat just holding on {w['beat_holding']} of the {w['stocks']} stocks tested in "
+                         f"{config.MARKETS[code]}. This leaves out companies that dropped out of the index, so it "
+                         "looks better than it was.")
+        if facts:
+            facts.append("This is the past only. Costs are counted, tax is not. The Backtest tab has every trade.")
+    except ValueError as e:
+        return _answer("", [], empty=f"{e}.")
+    return _answer(question, [Evidence("backtest", f, "Saved prices") for f in facts], length="three or four")
+
+
 def my_dividends() -> dict:
     d = returns.dividends()
     if not d["payments"]:
@@ -224,6 +252,9 @@ _COMING = re.compile(rf"\b(?:coming up|calendar|upcoming)\b|\b(?:next|this week|
 
 _MINE = re.compile(r"\b(?:my|portfolio|holdings?|i own|did i|have i|i got|am i|do i|i beat|i made)\b", re.I)
 _RETURN = re.compile(r"\b(?:returns?|xirr|cagr|beat\w*|against|versus|vs|compared?|outperform\w*)\b", re.I)
+_TEST = re.compile(r"\bback-?\s?test\w*|\bwould\b.*\b(?:have )?(?:work\w*|done|made|paid off|beat\w*)\b"
+                   r"|\b(?:strategy|trading rule)\b", re.I)
+_RULES = {"dip": r"\bdips?\b|\brsi\b|oversold", "breakout": r"break-?\s?outs?|\bhighs?\b", "trend": r"trend|average"}
 _RISK = re.compile(r"\b(?:risk\w*|diversif\w*|concentrat\w*|spread|crash\w*|bear market|bad market|check-?\s?up|"
                    r"too much|safe)\b", re.I)
 _TAX = re.compile(r"\b(?:tax\w*|capital gains?|ltcg|stcg)\b", re.I)
@@ -271,6 +302,9 @@ def ask(question: str, symbol: str | None = None) -> dict:
         about = about.pop() if len(about) == 1 else ""
         wanted = stocks or (events.mine() if _MINE.search(question) else None)
         used, result = ["research"], coming_up(wanted, 120 if stocks else days, about)
+    elif _TEST.search(question) and not _WHY.search(question) and not _MINE.search(question):
+        found = next(iter([*stocks, *symbols]), None)
+        used, result = ["data"], try_rule(question, found, next((c for c in markets if c in backtest.INDEX), "IN"))
     elif not stocks and _UNUSUAL.search(question):
         codes = [c for c in markets if c in detective.MARKETS] or list(detective.MARKETS)
         used, result = ["research", "news"], unusual_moves(codes)

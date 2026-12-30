@@ -4,7 +4,6 @@ Rules were checked on RULES_CHECKED against the pages in SOURCES. Rates depend o
 """
 
 import csv
-import io
 import json
 import logging
 import time
@@ -12,10 +11,7 @@ from collections import defaultdict, deque
 from datetime import date, datetime
 from decimal import Decimal
 
-from openpyxl import Workbook
-from openpyxl.styles import Font
-
-from engine import config, database, portfolio, returns
+from engine import config, database, portfolio, returns, sheets
 from engine.portfolio import ZERO
 from sources import bse_prices, nse
 from sources.base import SourceError
@@ -314,25 +310,6 @@ def excel(name: str) -> bytes:
     year = next((y for y in found["years"] if y["year"] == name), None)
     if not year:
         raise database.NotFound(f"Nothing for {name}")
-    book = Workbook()
-
-    def sheet(title: str, rows: list[list], widths: list[int], heading: bool = True) -> None:
-        page = book.create_sheet(title)
-        for row in rows:
-            page.append([round(float(v), 2) if isinstance(v, Decimal) else v for v in row])
-        for cells in page.iter_rows():
-            for cell in cells:
-                if isinstance(cell.value, float):
-                    cell.number_format = "#,##0.00"
-                elif isinstance(cell.value, str):
-                    cell.data_type = "s"  # never a formula
-        for letter, width in zip("ABCDEFGHIJKLM", widths, strict=False):
-            page.column_dimensions[letter].width = width
-        if heading:
-            page.freeze_panes = "A2"
-            for cell in page[1]:
-                cell.font = Font(bold=True)
-    book.remove(book.active)
     lines = [["Financial year", year["year"]], ["Made on", datetime.now().date().isoformat()], [],
              ["", "Profits", "Losses", "Net, ₹"]]
     lines += [[f"{KINDS[k]} gains" if k != "same_day" else "Same-day trades",
@@ -351,16 +328,13 @@ def excel(name: str) -> bytes:
     lines += [[], *[[w] for w in warnings(found, year)], *[[n] for n in found["notes"]],
               [f"Rules checked on {found['rules_checked']}. A summary to check against your broker's tax report, "
                "not a tax return."]]
-    sheet("Summary", lines, [46, 16, 16, 16], heading=False)
-    sheet("Sales", [["Kind", "Symbol", "Name", "Account", "Units", "Bought", "Sold", "Days held", "Cost, ₹",
-                     "Received, ₹", "Gain, ₹", "Rate, %", "Remark"]] +
-          [[KINDS[s["kind"]], s["symbol"], s["name"], s["account"], s["units"], s["bought"], s["sold"], s["days"],
-            s["cost"], s["received"], s["gain"], s["rate"], s["remark"]] for s in year["sales"]],
-          [12, 14, 32, 12, 10, 12, 12, 10, 14, 14, 14, 9, 50])
-    sheet("Dividends", [["Ex-dividend date", "Symbol", "Name", "Units", "Paid on one, ₹", "You got, ₹"]] +
-          [[p["date"], p["symbol"], p["name"], p["units"], p["per_share"], p["amount"]] for p in year["payments"]],
-          [17, 14, 32, 10, 15, 14])
-    out = io.BytesIO()
-    book.save(out)
-    return out.getvalue()
-
+    return sheets.book({
+        "Summary": (lines, [46, 16, 16, 16]),
+        "Sales": ([["Kind", "Symbol", "Name", "Account", "Units", "Bought", "Sold", "Days held", "Cost, ₹",
+                    "Received, ₹", "Gain, ₹", "Rate, %", "Remark"],
+                   *[[KINDS[s["kind"]], s["symbol"], s["name"], s["account"], s["units"], s["bought"], s["sold"],
+                      s["days"], s["cost"], s["received"], s["gain"], s["rate"], s["remark"]] for s in year["sales"]]],
+                  [12, 14, 32, 12, 10, 12, 12, 10, 14, 14, 14, 9, 50]),
+        "Dividends": ([["Ex-dividend date", "Symbol", "Name", "Units", "Paid on one, ₹", "You got, ₹"],
+                       *[[p["date"], p["symbol"], p["name"], p["units"], p["per_share"], p["amount"]]
+                         for p in year["payments"]]], [17, 14, 32, 10, 15, 14])}, plain=("Summary",))

@@ -6,7 +6,7 @@ import streamlit as st
 
 from app import ui
 from brokers import csv_import, tradebook, zerodha
-from engine import checkup, config, database, market, portfolio, returns, tax
+from engine import backup, checkup, config, database, market, portfolio, returns, tax
 
 ui.page("Portfolio")
 if message := st.session_state.pop("portfolio_message", None):
@@ -448,7 +448,10 @@ def check_up() -> None:
 
 def trades() -> None:
     history = portfolio.transactions()[::-1]
-    only = st.selectbox("Stock", ["All", *sorted({t["symbol"] for t in history})], width=320)
+    pick, save = st.columns([3, 1], vertical_alignment="bottom")
+    only = pick.selectbox("Stock", ["All", *sorted({t["symbol"] for t in history})], width=320)
+    save.download_button("Save all as Excel", backup.trades_excel, f"my-trades-{date.today()}.xlsx", width="stretch",
+                         help="Your trades and holdings. You can import the file again on “Add or import”.")
     history = [t for t in history if only in ("All", t["symbol"])]
     names = {t["symbol"]: database.instrument(t["symbol"]) for t in history}
     traded = lambda t: t["type"] in ("buy", "sell")  # noqa: E731

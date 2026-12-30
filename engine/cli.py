@@ -9,6 +9,8 @@ import shlex
 import socket
 import subprocess
 import sys
+from datetime import date
+from pathlib import Path
 
 from engine import config, database
 
@@ -34,6 +36,9 @@ def main() -> None:
     telegram.add_argument("switch", choices=["on", "off", "test"])
     zerodha = commands.add_parser("zerodha", help="load your holdings from Zerodha")
     zerodha.add_argument("switch", choices=["on", "off"])
+    commands.add_parser("backup", help="save your trades, alerts and choices to a file")
+    restore = commands.add_parser("restore", help="bring them back from a backup file")
+    restore.add_argument("file")
     commands.add_parser("connect", help="show how to connect Claude to this system")
     args = parser.parse_args()
 
@@ -73,6 +78,15 @@ def main() -> None:
         _telegram(args.switch)
     elif args.command == "zerodha":
         _zerodha(args.switch)
+    elif args.command == "backup":
+        from engine import backup
+        problems = backup.save()
+        made = backup.saved()
+        print(f"Saved: {made[0]}" if made and made[0].stem.endswith(str(date.today())) else "Nothing to back up yet.")
+        for line in problems:
+            print("  Problem:", line)
+    elif args.command == "restore":
+        _restore(args.file)
     elif args.command == "connect":
         _connect()
     elif args.command == "pipeline":
@@ -145,6 +159,22 @@ def _lists() -> None:
         sys.exit(str(e))
     print(f"Lists updated. Joined: {', '.join(changed['joined']) or 'none'}. "
           f"Left: {', '.join(changed['left']) or 'none'}.")
+
+
+def _restore(file: str) -> None:
+    from engine import backup
+    words = lambda h: f"{h['trades']} trades, {h['alerts']} alerts, {h['watched']} watched stocks"  # noqa: E731
+    try:
+        content = Path(file).expanduser().read_bytes()
+        found = backup.read(content)
+        print(f"In this backup, made at {found['made_at']}: {words(found['holds'])}\n"
+              f"In the app now: {words(backup.now())}\nThis replaces what is in the app now. A copy is saved first.")
+        if input("Type yes to go on: ").strip().lower() != "yes":
+            sys.exit("Stopped. Nothing was changed.")
+        done = backup.restore(content)
+    except (OSError, backup.BackupError) as e:
+        sys.exit(str(e))
+    print("Restored." + (f" What was there before is in {done['saved_first']}" if done["saved_first"] else ""))
 
 
 def _telegram(switch: str) -> None:

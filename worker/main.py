@@ -3,18 +3,18 @@
 Alerts are checked every minute. Prices and news stay fresh, and once a day the model's old forecasts are
 checked and new ones are made. The morning brief comes at 08:00 and the weekly report on Saturday at 09:00.
 Unusual moves in the user's stocks are reported after 19:10, and those in the US in the morning.
-A reminder of tomorrow's results and dividends comes at 20:00.
+A reminder of tomorrow's results and dividends comes at 20:00. What the user entered is backed up at 21:10.
 Jobs only run while the laptop is awake.
 """
 
 import logging
 import subprocess
 import sys
-from datetime import datetime
+from datetime import date, datetime
 
 from apscheduler.schedulers.blocking import BlockingScheduler
 
-from engine import alerts, checkup, config, database, download, events, market, notify, portfolio
+from engine import alerts, backup, checkup, config, database, download, events, market, notify, portfolio
 from leo import briefs, detective
 from sources import news
 
@@ -64,8 +64,19 @@ def moves_job() -> None:
     notify.deliver()
 
 
+def backup_job() -> None:
+    def work():
+        problems = backup.save()
+        with database.connect() as db:
+            for line in problems:  # said once a day, not at every start
+                notify.queue(db, "backup", "A backup could not be saved", line, key=f"backup:{date.today()}:{line}")
+        return problems
+    _logged("backup", work)
+
+
 def catch_up() -> None:
     """Whatever was missed while the laptop was off."""
+    backup_job()
     news_job()
     daily_job()
     brief_job()
@@ -101,6 +112,7 @@ def main() -> None:
     # 06:30 in India: the Indian, US and crypto (UTC) days are all finished by then.
     scheduler.add_job(daily_job, "cron", hour=6, minute=30)
     scheduler.add_job(evening_job, "cron", hour=19, minute=10)
+    scheduler.add_job(backup_job, "cron", hour=21, minute=10)
     scheduler.add_job(alerts_job, "interval", minutes=1, next_run_time=datetime.now(briefs.INDIA))
     scheduler.add_job(brief_job, "cron", hour="8-23", minute=0)  # hourly, so a sleeping laptop still catches up
     scheduler.add_job(catch_up)

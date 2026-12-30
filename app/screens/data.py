@@ -8,11 +8,12 @@ import streamlit as st
 from app import ui
 from brokers import zerodha
 from connector.setup import server
-from engine import config, database, download, jobs, jumps, notify
+from engine import backup, config, database, download, jobs, jumps, notify
 from leo import client
 
 ui.page("Data")
-prices, running, links = st.tabs(["Prices and news", "What is running", "Connections"], on_change="rerun")
+prices, running, copies, links = st.tabs(["Prices and news", "What is running", "Backup", "Connections"],
+                                         on_change="rerun", key="data-tab")
 
 with prices:
     now = database.top()
@@ -63,13 +64,68 @@ if running.open:
         st.markdown(f"{':material/check_circle:' if ai['ready'] else ':material/cancel:'} **Local AI** "
                     f"{'is ready' if ai['ready'] else 'is off'}  \n:gray[{ui.text(ai['hint'] or ai['model'])}]")
         st.subheader("Recent jobs")
-        names = {"prices": "Prices and company reports", "news": "News", "pipeline": "Forecasts"}
+        names = {"prices": "Prices and company reports", "news": "News", "pipeline": "Forecasts", "backup": "Backup"}
         if ran := jobs.recent():
             st.dataframe(pd.DataFrame([{
                 "Job": names.get(j["job"], j["job"]), "Started": ui.moment(j["started_at"]),
                 "Result": j["status"], "Notes": j["detail"]} for j in ran]), hide_index=True)
         else:
             st.write("Nothing has run yet.")
+
+if copies.open:
+    with copies:
+        if message := st.session_state.pop("restored", None):
+            st.success(message)
+        def words(h: dict) -> str:
+            some = lambda n, word: f"{n} {word}{'' if n == 1 else 's'}"  # noqa: E731
+            return (f"{some(h['trades'], 'trade')} in {some(h['stocks'], 'stock')}, {some(h['alerts'], 'alert')} and "
+                    f"{some(h['watched'], 'watched stock')}")
+        files = backup.saved()
+        st.write("A backup holds what you entered: trades, notes, alerts, watched stocks and choices, and the "
+                 "model's past forecasts. Prices and news can be downloaded again, so they are not in it. Neither are "
+                 "your keys.")
+        st.markdown(f"**Last backup:** {ui.day(files[0].stem[-10:])}. The worker makes one every day and keeps the "
+                    f"last {backup.KEEP_DAYS}, and one for each month." if files else
+                    "**There is no backup yet.** The worker makes one every day once you have entered something.")
+        make, load = st.columns(2, gap="large")
+        with make:
+            st.subheader("Make one")
+            a, b = st.columns(2)
+            if a.button("Back up now", type="primary", width="stretch"):
+                problems = backup.save()
+                for line in problems:
+                    st.error(line)
+                if not problems:
+                    st.success("Saved." if backup.saved() else "There is nothing to back up yet.")
+            b.download_button("Download a copy", backup.make, f"{backup.APP}-{datetime.now():%Y-%m-%d}.json",
+                              width="stretch")
+            with st.form("folder"):
+                place = st.text_input("Also save to this folder", backup.folder() or "",
+                                      placeholder="/Users/me/Backups",
+                                      help="A backup on this computer alone is lost with it. Choose a USB drive or a "
+                                           "folder that syncs to the cloud. Leave it empty to turn this off.")
+                if st.form_submit_button("Save folder"):
+                    try:
+                        st.success("Saved." if backup.set_folder(place) else "Backups stay on this computer only.")
+                    except backup.BackupError as e:
+                        st.error(f"{e}.")
+            st.caption(f"Always saved in {backup.home()}. A backup is not encrypted: anyone who has the file can read "
+                       "your trades.")
+        with load:
+            st.subheader("Restore one")
+            if file := st.file_uploader("Backup file", type="json", max_upload_size=50):
+                try:
+                    found = backup.read(file.getvalue())
+                    st.markdown(f"**In this backup,** made on {ui.moment(found['made_at'])}: {words(found['holds'])}.")
+                    st.markdown(f"**In the app now:** {words(backup.now())}.")
+                    st.warning("Restoring replaces what is in the app now. A copy of that is saved first.")
+                    if st.button("Replace with this backup"):
+                        done = backup.restore(file.getvalue())
+                        st.session_state["restored"] = f"Restored {words(done)}." + (
+                            f" What was there before is in {done['saved_first']}." if done["saved_first"] else "")
+                        st.rerun()
+                except backup.BackupError as e:
+                    st.error(f"{e}.")
 
 if links.open:
     with links:

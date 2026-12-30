@@ -12,7 +12,7 @@ if not ai["ready"]:
 chat = st.session_state.setdefault("chat", [])
 FACES = {"user": ":material/person:", "assistant": str(Path(__file__).parents[1] / "static" / "icon.png")}
 EXAMPLES = ("Why did Reliance move?", "How do my returns compare with the Nifty?", "How is the Indian market?",
-            "Why is my portfolio down today?", "How much of my tax-free limit is used?", "Explain the chart of TCS")
+            "How risky is my portfolio?", "Would buying the dip have worked on TCS?", "Explain the chart of TCS")
 typed = st.chat_input("Ask about a stock, a market or your portfolio", max_chars=500)
 question = typed or st.session_state.pop("ask", None)
 if not chat and not question:

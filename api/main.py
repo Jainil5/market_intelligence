@@ -14,13 +14,14 @@ from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
 from fastapi import BackgroundTasks, Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import HTMLResponse, JSONResponse, Response
 from pydantic import BaseModel, Field
 
 from brokers import csv_import, tradebook
 from engine import (
     alerts,
     backtest,
+    backup,
     checkup,
     compare,
     config,
@@ -32,6 +33,7 @@ from engine import (
     market,
     notify,
     portfolio,
+    report,
     returns,
     screener,
     tax,
@@ -180,6 +182,18 @@ def test_a_rule(symbol: str, body: RuleTest):
     return backtest.run(symbol, body.rule, body.settings, body.cost_pct)
 
 
+@app.get("/backtest/{symbol}/report", tags=["markets"])
+def backtest_report(symbol: str, rule: Literal["trend", "dip", "breakout"] = "trend",
+                    file: Literal["html", "xlsx"] = "html"):
+    """The whole test, with the usual settings, as a web page to print or an Excel file."""
+    found = report.build(symbol, rule)
+    if file == "html":
+        return HTMLResponse(report.html(found))
+    name = f'attachment; filename="backtest-{found["test"]["symbol"]}-{rule}.xlsx"'
+    return Response(report.excel(found), headers={"Content-Disposition": name},
+                    media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+
+
 @app.post("/backtest-all/{code}", tags=["markets"])
 def test_a_rule_everywhere(code: Literal["IN", "US"], body: RuleTest):
     """The same rule on every followed stock, to see if one good result was luck."""
@@ -306,6 +320,13 @@ def calendar(symbol: Annotated[list[str] | None, Query(max_length=50)] = None, m
     """Results, board meetings, dividends, bonuses and splits that are coming up. `mine` is what you own or watch."""
     wanted = [database.instrument(s)["symbol"] for s in symbol] if symbol else events.mine() if mine else None
     return {"notices_up_to": events.read_up_to(), "events": events.upcoming(wanted, days)}
+
+
+@app.post("/backup", tags=["portfolio"])
+def make_backup():
+    """Save what you entered to the backup folders. To bring it back, use the Data tab or `mi restore`."""
+    problems = backup.save()
+    return {"saved": [f.name for f in backup.saved()][:1], "problems": problems}
 
 
 @app.get("/portfolio/tax", tags=["portfolio"])

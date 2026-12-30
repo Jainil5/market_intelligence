@@ -3,7 +3,7 @@ from html import escape
 import streamlit as st
 
 from app import ui
-from engine import backtest, config
+from engine import backtest, config, report
 
 ui.page("Backtest")
 st.write("Pick a simple rule and see how it would have done on past prices, next to just holding the stock.")
@@ -107,7 +107,25 @@ def everywhere() -> None:
     st.caption(" ".join(w["notes"]) + left)
 
 
-tabs = {"Summary": summary, "On every stock": everywhere, "Year by year": years, "Every trade": trades}
+def save_report() -> None:
+    st.write("The whole test in one file: the result, the chart, all three rules side by side, every year, every "
+             "trade, and the same rule on every stock you follow.")
+    wanted = (info["symbol"], rule, tuple(given.items()), cost, r["until"])
+    if st.button("Make the report", type="primary"):
+        with st.spinner("Testing every rule and every stock…"):
+            found = report.build(info["symbol"], rule, given, cost)
+            state["report"] = (wanted, report.html(found), report.excel(found))
+    if (made := state.get("report")) and made[0] == wanted:
+        name = f"backtest-{info['symbol']}-{rule}-{r['until']}"
+        web, sheet, _ = st.columns([1, 1, 2])
+        web.download_button("Save as a web page", made[1], f"{name}.html", "text/html", width="stretch")
+        sheet.download_button("Save as Excel", made[2], f"{name}.xlsx", width="stretch")
+        st.caption("The web page opens in any browser. To get a PDF, print it and choose “Save as PDF”.")
+
+
+state = st.session_state
+tabs = {"Summary": summary, "On every stock": everywhere, "Year by year": years, "Every trade": trades,
+        "Report": save_report}
 for tab, draw in zip(st.tabs(list(tabs), on_change="rerun", key="backtest-tab"), tabs.values(), strict=True):
     if tab.open:
         with tab:
