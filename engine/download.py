@@ -4,7 +4,7 @@ from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import UTC, datetime, timedelta
 
-from engine import config, database, market
+from engine import config, database, events, market
 from sources import yahoo
 from sources.base import SourceError
 
@@ -75,8 +75,11 @@ def facts(progress: Progress | None = None) -> list[str]:
 
 
 def run(progress: Progress | None = None) -> list[str]:
-    """Prices, then company reports."""
-    return prices(progress=progress) + facts(progress)
+    """Prices, company reports, then what is coming up."""
+    failures = prices(progress=progress) + facts(progress)
+    if progress:
+        progress("Calendar", 0, 1)
+    return failures + events.refresh()
 
 
 def minutes(top: int) -> int:

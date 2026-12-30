@@ -329,7 +329,9 @@ def overview(market: str, top: int = 5) -> dict:
            WHERE n = 1 AND previous IS NOT NULL""", (market,)))
     if data.empty:
         return {"market": market, "date": None, "count": 0}
-    day = data["date"].max()
+    stocks = data[data["sector"] != "Index"]
+    # The day most stocks have: one that was opened a minute ago can be a day ahead of the rest.
+    day = (data if stocks.empty else stocks)["date"].mode().max()
     data = data[data["date"] == day]  # a symbol whose data stopped must not count as today's move
     data["change_pct"] = (data["close"] / data["previous"] - 1) * 100
     index, stocks = data[data["sector"] == "Index"], data[data["sector"] != "Index"]

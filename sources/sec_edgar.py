@@ -6,7 +6,8 @@ bank note prospectuses arrive by the hundred and are left out.
 
 import os
 import time
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 from sources.base import HEADERS, Item, SourceError, get_json
 
@@ -78,3 +79,30 @@ def filings(symbol: str, name: str, ticker: str) -> list[Item]:
     except (KeyError, TypeError, ValueError, AttributeError) as e:
         raise SourceError(f"{NAME} sent filings for {symbol} in a new format") from e
     return found
+
+
+def company_page(ticker: str) -> str:
+    return f"https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK={ticker}&type=8-K"
+
+
+def results_days(ticker: str) -> list[date]:
+    """The days a company gave its quarterly results: its last results statement before each full report.
+
+    Some companies file other numbers under the same heading, such as Tesla's deliveries, so the full report decides.
+    """
+    cik = _cik(ticker)
+    if cik is None:
+        return []
+    data = get_json(f"https://data.sec.gov/submissions/CIK{cik:010}.json", headers=_headers())
+    try:
+        recent = data["filings"]["recent"]
+        filed = [(form, datetime.fromisoformat(at).astimezone(ZoneInfo("America/New_York")).date(), items)
+                 for form, at, items in zip(recent["form"], recent["acceptanceDateTime"], recent["items"], strict=True)]
+    except (KeyError, TypeError, ValueError, AttributeError) as e:
+        raise SourceError(f"{NAME} sent filings for {ticker} in a new format") from e
+    said = [day for form, day, items in filed if form == "8-K" and "2.02" in items.split(",")]
+    reports = [day for form, day, _ in filed if form in ("10-Q", "10-K")]
+    found = {max((d for d in said if 0 <= (r - d).days <= 45), default=None) for r in reports} - {None}
+    # The newest results can be out before their full report.
+    newest = [d for d in said if found and (d - max(found)).days > 60]
+    return sorted(found | set(newest))

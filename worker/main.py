@@ -2,6 +2,7 @@
 
 Alerts are checked every minute. Prices and news stay fresh, and once a day the model's old forecasts are
 checked and new ones are made. The morning brief comes at 08:00 and the weekly report on Saturday at 09:00.
+A reminder of tomorrow's results and dividends comes at 20:00.
 Jobs only run while the laptop is awake.
 """
 
@@ -12,7 +13,7 @@ from datetime import datetime
 
 from apscheduler.schedulers.blocking import BlockingScheduler
 
-from engine import alerts, config, database, download, market, notify, portfolio
+from engine import alerts, config, database, download, events, market, notify, portfolio
 from leo import briefs
 from sources import news
 
@@ -33,7 +34,7 @@ def _logged(name: str, work) -> None:
 def news_job() -> None:
     def work():
         new, failures = news.refresh()
-        return [f"{new} new items", *failures]
+        return [f"{new} new items", *failures, *events.refresh()]
     _logged("news", work)
 
 
@@ -67,6 +68,8 @@ def brief_job(now: datetime | None = None) -> None:
         briefs.make("morning", now.date())
     if now.weekday() == 5 and now.hour >= 9:
         briefs.make("weekly", now.date())
+    if now.hour >= 20:  # NSE's notices of the day are out by then
+        events.remind(now)
     notify.deliver()
 
 

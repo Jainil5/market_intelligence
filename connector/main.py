@@ -14,7 +14,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from pydantic import BaseModel, Field
 
-from engine import config, database, forecasts, indicators, market, portfolio, returns, screener
+from engine import config, database, events, forecasts, indicators, market, portfolio, returns, screener
 from engine.evidence import as_dicts, number
 from leo import leo
 from sources import news
@@ -65,6 +65,17 @@ def get_quote(symbol: Symbol):
     if not found:
         raise ToolError(f"No price for {symbol.upper()} yet; its source could not be reached")
     return market.plain(found)
+
+
+@tool
+def get_calendar(symbols: Annotated[list[str] | None, Field(description="Leave out for every followed stock",
+                                                            max_length=50)] = None,
+                 days: Annotated[int, Field(ge=0, le=180)] = 14):
+    """Results, board meetings, dividends, bonuses and splits that are coming up. Indian dates are announced. A US row
+    of kind "expected" is not: it only says when the same results came last year."""
+    wanted = [database.instrument(s)["symbol"] for s in symbols] if symbols else None
+    found = events.upcoming(wanted, days)
+    return {"notices_up_to": events.read_up_to(), "count": len(found), "events": found[:100]}
 
 
 @tool
@@ -154,8 +165,8 @@ def get_portfolio():
     return market.plain({**portfolio.summary(), "against_nifty50": returns.against_nifty()})
 
 
-TOOLS = [search_instruments, get_quote, get_price_history, research_stock, why_did_it_move, get_market,
-         scan_market, get_news, get_forecast, get_data_status]
+TOOLS = [search_instruments, get_quote, get_price_history, get_calendar, research_stock, why_did_it_move,
+         get_market, scan_market, get_news, get_forecast, get_data_status]
 
 
 def shares_portfolio() -> bool:

@@ -2,7 +2,7 @@
 
 from datetime import UTC, date, datetime, timedelta
 
-from engine import config, database, forecasts, market, notify, portfolio
+from engine import config, database, events, forecasts, market, notify, portfolio
 from engine.text import money, moved
 from sources import news
 
@@ -47,6 +47,13 @@ def _own_news(days: int, limit: int) -> list[str]:
     return ["News on what you own:", *lines] if lines else []
 
 
+def _coming_up(today: date) -> list[str]:
+    held = events.holdings()
+    found = [e for e in events.upcoming(events.mine(), 7, today) if e["kind"] != "expected"]
+    lines = [f"• {events.day_name(e['date'])}: {events.line(e, held)}" for e in found[:8]]
+    return ["Coming up in the next 7 days:", *lines] if lines else []
+
+
 def _week_changes(today: date) -> dict[str, float]:
     """Percent change of each symbol from its last close at least 7 days ago to its newest close."""
     cut = (today - timedelta(days=7)).isoformat()
@@ -64,13 +71,13 @@ def _week_changes(today: date) -> dict[str, float]:
 def morning(today: date) -> str:
     owned = {s: market.quote(s) for s in portfolio.owned_symbols()}
     changes = {s: float(q["change_pct"]) for s, q in owned.items() if q and q["change_pct"] is not None}
-    lines = _portfolio(changes, "in their latest session") + _markets() + _own_news(1, 5)
+    lines = _portfolio(changes, "in their latest session") + _markets() + _coming_up(today) + _own_news(1, 5)
     return "\n".join(lines or ["No prices are saved yet. Run: mi download"])
 
 
 def weekly(today: date) -> str:
     changes = _week_changes(today)
-    lines = _portfolio(changes, "over the past week") + _markets(changes) + _own_news(7, 8)
+    lines = _portfolio(changes, "over the past week") + _markets(changes) + _coming_up(today) + _own_news(7, 8)
     fired = database.rows("SELECT COUNT(*) AS n FROM notifications WHERE kind = 'alert' AND created_at >= ?",
                           ((datetime.now(UTC) - timedelta(days=7)).isoformat(timespec="seconds"),))[0]["n"]
     if fired:

@@ -214,3 +214,12 @@ def test_wrong_links_from_an_early_version_are_removed():
                              stamp, symbols=("NTPC",))])
     assert (news.drop_wrong_links(), news.drop_wrong_links()) == (1, 0)
     assert [n["title"][:9] for n in news.latest(["NTPC"])] == ["NTPC Ltd "]
+
+
+def test_one_fresh_stock_does_not_decide_the_day(give_prices):
+    for symbol in ("TCS", "INFY", "ITC"):
+        give_prices(symbol, [100.0, 110.0])
+    with database.connect() as db:
+        db.execute("UPDATE candles SET date = date(date, '+1 day') WHERE symbol = 'ITC' AND close = 110")
+    view = market.overview("IN")
+    assert (view["count"], view["advancers"]) == (2, 2)

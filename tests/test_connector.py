@@ -51,7 +51,8 @@ def test_over_a_real_connection(tmp_path):
         "PYTHONPATH": str(config.ROOT)})
     calls = [("search_instruments", {"query": "reliance"}), ("get_quote", {"symbol": "BTC"}),
              ("get_price_history", {"symbol": "TCS", "timeframe": "1w", "with_indicators": True, "limit": 5}),
-             ("research_stock", {"symbol": "reliance"}), ("why_did_it_move", {"symbol": "RELIANCE"}),
+             ("get_calendar", {"days": 30}), ("research_stock", {"symbol": "reliance"}),
+             ("why_did_it_move", {"symbol": "RELIANCE"}),
              ("get_market", {"market_code": "IN"}), ("scan_market", {"market_code": "US", "sector": "technology"}),
              ("get_news", {"symbol": "TCS"}), ("get_forecast", {"symbol": "BTC"}), ("get_data_status", {}),
              ("get_portfolio", {})]

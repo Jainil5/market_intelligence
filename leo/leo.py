@@ -7,7 +7,7 @@ and its answer is shown only if it passes leo/checks.py. Without the AI, the evi
 import json
 import re
 
-from engine import config, database, market, portfolio, returns, tax
+from engine import config, database, events, market, portfolio, returns, tax
 from engine.evidence import Evidence, as_dicts, number
 from engine.text import money, moved
 from leo import checks, client, prompts
@@ -176,7 +176,24 @@ def my_tax() -> dict:
                    [Evidence("portfolio", f, "Your trades", y["to"] if y["finished"] else "") for f in facts])
 
 
+def coming_up(symbols: list[str] | None = None, days: int = 30, about: str = "") -> dict:
+    """Announced dates. With no symbols, for every stock that is followed. `about` keeps only results or dividends."""
+    found = [e for e in events.upcoming(symbols, days) if about in e["what"].lower()]
+    held = events.holdings()
+    facts = [Evidence("event", f"{events.day_name(e['date'])}: {events.line(e, held)}.", e["source"], e["announced"],
+                      e["url"], e["symbol"]) for e in found[:12]]
+    if len(found) > 12:
+        facts.append(Evidence("event", f"There are {len(found) - 12} more on the Calendar page.", "Calendar"))
+    return _answer("What is coming up, and on which days?", facts, empty="I know of no announced date for that. "
+                   f"I looked {days} days ahead. Companies usually give notice a few days to a month before.")
+
+
 # --- Chat ---
+
+# Needs a word for an event and a word for the future, or "coming up" on its own.
+_EVENT = r"(?:results?|earnings|dividends?|board meetings?|bonus|split|events?)"
+_COMING = re.compile(rf"\b(?:coming up|calendar|upcoming)\b|\b(?:next|this week|this month|tomorrow|when (?:is|are|do|"
+                     rf"does|will))\b.*\b{_EVENT}\b|\b{_EVENT}\b.*\b(?:next|this|coming) (?:week|month)\b", re.I)
 
 _MINE = re.compile(r"\b(?:my|portfolio|holdings?|i own|did i|have i|i got|am i|do i|i beat|i made)\b", re.I)
 _RETURN = re.compile(r"\b(?:returns?|xirr|cagr|beat\w*|against|versus|vs|compared?|outperform\w*)\b", re.I)
@@ -218,7 +235,14 @@ def ask(question: str, symbol: str | None = None) -> dict:
     if not symbols and symbol and not markets and not _MINE.search(question):
         stocks = [database.instrument(symbol)["symbol"]]
 
-    if stocks:
+    if _COMING.search(question) and not _WHY.search(question):
+        days = 7 if re.search(r"this week|tomorrow", question, re.I) else 14 if "next week" in question.lower() else 30
+        about = {w for w, words in {"results": r"\bresults?\b|\bearnings\b", "dividend": r"\bdividend"}.items()
+                 if re.search(words, question, re.I)}
+        about = about.pop() if len(about) == 1 else ""
+        wanted = stocks or (events.mine() if _MINE.search(question) else None)
+        used, result = ["research"], coming_up(wanted, 120 if stocks else days, about)
+    elif stocks:
         used, evidence = ["data", "news"], []
         if len(stocks) == 1 and _WHY.search(question) and not _FORECAST.search(question):
             result = why_moved(stocks[0])

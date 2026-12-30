@@ -69,6 +69,7 @@ def load(through: date | None = None) -> None:
         market.save_fundamentals(symbol, [("revenue", end, 1.0 * scale), ("net_income", end, .1 * scale),
                                           ("shares", end, 6e-4 * scale)], "demo")
     _news(through)
+    _events()
     if not portfolio.transactions():
         _holdings(through)
 
@@ -79,6 +80,22 @@ def _holdings(through: date) -> None:
         bar = prices[prices["date"] <= (through - timedelta(days=days_ago)).isoformat()].iloc[-1]
         portfolio.add(symbol=symbol, type=kind, quantity=quantity, price=bar["close"], date=bar["date"],
                       source="demo", note=note)
+
+
+def _events() -> None:
+    from engine import events
+    rows = [("RELIANCE", 2, "dividend", "Ex-dividend day, ₹6.00 a share", 6.0),
+            ("TCS", 5, "results", "Board meeting on results and dividend", None),
+            ("HDFCBANK", 9, "results", "Board meeting on results", None),
+            ("ITC", 12, "bonus", "Bonus: 1 new for every 2 you hold", None), ("AAPL", 13, "expected",
+             "Results, date not announced", None)]
+    today = events.today()
+    with database.connect() as db:
+        db.execute("DELETE FROM events")
+        db.executemany("INSERT INTO events (symbol,date,kind,what,amount,announced,source,url) "
+                       "VALUES (?,?,?,?,?,?,'demo','https://example.com/demo/calendar')",
+                       [(s, (today + timedelta(days=n)).isoformat(), kind, what, amount, today.isoformat())
+                        for s, n, kind, what, amount in rows])
 
 
 def _news(through: date) -> None:

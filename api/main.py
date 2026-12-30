@@ -24,6 +24,7 @@ from engine import (
     config,
     database,
     download,
+    events,
     forecasts,
     indicators,
     market,
@@ -256,6 +257,14 @@ def portfolio_history():
 def portfolio_dividends():
     """Dividends on your shares, before tax."""
     return market.plain(returns.dividends())
+
+
+@app.get("/calendar", tags=["market"])
+def calendar(symbol: Annotated[list[str] | None, Query(max_length=50)] = None, mine: bool = False,
+             days: Annotated[int, Query(ge=0, le=180)] = 14):
+    """Results, board meetings, dividends, bonuses and splits that are coming up. `mine` is what you own or watch."""
+    wanted = [database.instrument(s)["symbol"] for s in symbol] if symbol else events.mine() if mine else None
+    return {"notices_up_to": events.read_up_to(), "events": events.upcoming(wanted, days)}
 
 
 @app.get("/portfolio/tax", tags=["portfolio"])

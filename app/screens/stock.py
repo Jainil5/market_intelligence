@@ -2,7 +2,7 @@ import pandas as pd
 import streamlit as st
 
 from app import ui
-from engine import config, database, forecasts, indicators, market, portfolio, screener
+from engine import config, database, events, forecasts, indicators, market, portfolio, screener
 from engine.text import money
 from leo import leo
 from sources import news
@@ -44,6 +44,9 @@ if held:
     about = (f"You own {held['quantity'].normalize():f}, worth {ui.money(worth, currency, 0)}, "
              f"{ui.signed(worth - held['cost'], currency, 0)} on what you paid. {about}")
 st.caption(ui.text(about))
+if soon := events.upcoming([symbol], 120):
+    st.markdown("**Coming up:** " + ui.text("; ".join(
+        f"{e['what']}, {'around ' if e['kind'] == 'expected' else ''}{ui.day(e['date'])}" for e in soon[:3])))
 
 
 def chart() -> None:

@@ -53,7 +53,8 @@ mi pipeline            # Spark: check old forecasts, retrain if needed, make new
 | News | Headlines and filings, filtered by what you own, what you watch or market |
 | Ask Leo | Questions in plain words |
 | Forecasts | Model estimates and how often they were right |
-| Alerts | Alerts, morning briefs and weekly reports |
+| Calendar | Results, board meetings, dividends, bonuses and splits that are coming up |
+| Alerts | Alerts, morning briefs, weekly reports and reminders |
 | Data | Which stocks to follow, downloads, what is running, connections |
 
 The app and the API use the same engine and the same database, so they always show the same numbers. The app does not
@@ -111,6 +112,7 @@ itself, so nothing needs to be left running. It then has these tools, all read-o
 | Tool | What Claude gets |
 |---|---|
 | `search_instruments` | Symbols by name |
+| `get_calendar` | Results, dividends, bonuses and splits that are coming up |
 | `get_quote`, `get_price_history` | Latest price; daily, weekly or monthly candles with indicators |
 | `research_stock` | One stock: move, trend, fundamentals, news, forecasts |
 | `why_did_it_move` | The latest move with evidence and a strength label |
@@ -121,6 +123,17 @@ itself, so nothing needs to be left running. It then has these tools, all read-o
 
 What Claude reads is sent to Anthropic. That is why the portfolio is off by default. The connector works with Claude
 on this computer (Claude Desktop and Claude Code), not with claude.ai in a browser.
+
+### What is coming up
+
+The Calendar tab shows announced dates for the stocks you own or watch, or for all of them. At 20:00 (Indian time) the
+worker sends one reminder about the next day's events in your stocks. The same list is in the morning brief, and Leo can
+answer "When are TCS results?".
+
+- Indian dates come from the file NSE publishes after each trading day, and from BSE's notices during the day. The first
+  time, 35 days of notices are read. If a company moves its results, the newest notice counts and the old day is shown.
+- For US companies there is no free official list of future dates. The app only says when the same results came last year,
+  from SEC filings, and marks it "around". US dividends are not listed.
 
 ### Alerts and briefs
 

@@ -151,9 +151,28 @@ def table(rows: list[dict], kinds: dict[str, str], *, currency: str | list[str] 
         st.dataframe(style, key=key, **more)
         return None
     picked = st.dataframe(style, key=key, on_select="rerun", selection_mode="single-cell", **more)
-    if picked.selection.cells:
+    if picked.selection.cells and picked.selection.cells[0][1] != "Notice":  # that one is a link
         open_stock(symbols[picked.selection.cells[0][0]])
     return None
+
+
+def event_table(rows: list[dict], held: dict, key: str) -> None:
+    """What is coming up. US rows without an announced date say "around"."""
+    shown = []
+    for e in rows:
+        d = date.fromisoformat(e["date"])
+        units = held.get(e["symbol"])
+        shown.append({"Day": f"{'around ' if e['kind'] == 'expected' else ''}{d:%a} {d.day} {d:%b}", "Name": e["name"],
+                      "What": e["what"] + (f" (moved from {day(e['moved_from'])})" if e["moved_from"] else ""),
+                      "For you, before tax": float(units) * e["amount"] if units and e["amount"] else None,
+                      "Notice": e["url"]})
+    if not any(r["For you, before tax"] for r in shown):
+        for r in shown:
+            del r["For you, before tax"]
+    table(shown, {"For you, before tax": "money0"} if "For you, before tax" in shown[0] else {},
+          symbols=[e["symbol"] for e in rows], key=key, column_config={
+              "Day": st.column_config.TextColumn(width=130), "What": st.column_config.TextColumn(width="large"),
+              "Notice": st.column_config.LinkColumn(display_text="Open", width=70)})
 
 
 def trend(symbol: str) -> list[float]:

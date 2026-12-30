@@ -3,7 +3,7 @@ from datetime import date, timedelta
 import streamlit as st
 
 from app import ui
-from engine import config, database, market, portfolio, returns
+from engine import config, database, events, market, portfolio, returns
 from sources import news
 
 ui.page("Today")
@@ -88,6 +88,16 @@ with left:
 with right:
     st.subheader("Markets")
     prices(["NIFTY50", "SP500", "BTC", "ETH"], "today-markets")
+
+if have_prices:
+    st.subheader("Coming up")
+    soon = events.upcoming(events.mine(), 21)
+    if soon:
+        ui.event_table(soon[:6], events.holdings(), key="today-events")
+    else:
+        st.write("Nothing announced in the next three weeks for what you own or watch.")
+    if st.button("Open the calendar", type="tertiary", icon=":material/calendar_month:"):
+        st.switch_page("screens/calendar_page.py")
 
 moves, watch = st.columns(2, gap="large")
 with moves:
