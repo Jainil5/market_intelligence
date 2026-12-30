@@ -129,7 +129,7 @@ def units_before(history: list[dict], day: str) -> Decimal:
     return units
 
 
-def _index(first: str) -> tuple[Series, bool]:
+def nifty(first: str) -> tuple[Series, bool]:
     """The Nifty 50 by day, and whether its dividends are in it."""
     closes = {r["date"]: r["close"] for r in
               database.rows("SELECT date, close FROM candles WHERE symbol = 'NIFTY50' ORDER BY date")}
@@ -186,7 +186,7 @@ def _gather() -> dict:
     dollars = any(info[s]["currency"] == "USD" for s in trades)
     market.history_since(min(first.values()), dollars)
     market.actions_since(first)
-    index, found["with_dividends"] = _index(min(first.values()))
+    index, found["with_dividends"] = nifty(min(first.values()))
     rates = _rates(dollars)
     found |= {"index": index, "rates": rates}
     one = Decimal(1)

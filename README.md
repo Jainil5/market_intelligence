@@ -54,6 +54,7 @@ mi pipeline            # Spark: check old forecasts, retrain if needed, make new
 | Ask Leo | Questions in plain words |
 | Forecasts | Model estimates and how often they were right |
 | Detective | Stocks that moved far more than usual, and what was filed or reported around that time |
+| Backtest | How a simple rule would have done on past prices, on one stock and on every stock |
 | Calendar | Results, board meetings, dividends, bonuses and splits that are coming up |
 | Alerts | Alerts, morning briefs, weekly reports and reminders |
 | Data | Which stocks to follow, downloads, what is running, connections |
@@ -113,6 +114,7 @@ itself, so nothing needs to be left running. It then has these tools, all read-o
 | Tool | What Claude gets |
 |---|---|
 | `search_instruments` | Symbols by name |
+| `backtest_rule` | How a simple rule would have done on past prices |
 | `get_unusual_moves` | Stocks that moved far more than usual, and the filings and news around that time |
 | `get_calendar` | Results, dividends, bonuses and splits that are coming up |
 | `get_quote`, `get_price_history` | Latest price; daily, weekly or monthly candles with indicators |
@@ -146,6 +148,17 @@ found". News at the same time is a clue, not proof.
 After 19:10 (Indian time) the worker sends one message if a stock you own or watch is on the list. US stocks follow the
 next morning. The list of filings comes from the file NSE publishes each trading day. It gives the day of a filing but not
 the hour. Moves from before you first ran the app can only be checked for the past 35 days.
+
+### Backtesting
+
+The Backtest tab tests a simple rule on saved prices and compares it with just holding the stock and with the Nifty 50 (or
+the S&P 500). There are three rules: follow the trend, buy the dip, and buy new highs. You can change their numbers.
+
+- A rule decides on the closing price and trades at the next day's opening price, so it never uses the future.
+- Each buy and each sale costs 0.2%, which you can change. Dividends are counted for one stock, tax is not.
+- "On every stock" runs the same rule on everything you follow. One good result is easy to find by luck.
+- Companies that dropped out of the index are missing, so results look better than they really were.
+- If a price jumps by more than any real move, because a split is missing at the source, the test starts after it.
 
 ### Alerts and briefs
 
@@ -308,7 +321,7 @@ broker's tax report. It does not work out the tax you owe.
 ## Not built yet
 
 - Angel One sync
-- Market Detective, backtesting, chart replay
+- Chart replay
 
 ## Development
 

@@ -357,10 +357,10 @@ def evidence_line(e: dict) -> None:
     at = e["time"] or ""
     at = "" if not at else day(at) if len(at) == 10 else moment(at)
     link = f" · [open original]({e['url']})" if (e["url"] or "").startswith(("https://", "http://")) else ""
-    st.markdown(f"{text(_days(e['text']))}  \n:gray[{text(e['source'])}{', ' if at else ''}{at}]{link}")
+    st.markdown(f"{text(nice_days(e['text']))}  \n:gray[{text(e['source'])}{', ' if at else ''}{at}]{link}")
 
 
-def _days(words: str) -> str:
+def nice_days(words: str) -> str:
     return re.sub(r"\b\d{4}-\d\d-\d\d\b", lambda m: day(m[0]), words)
 
 
@@ -370,7 +370,7 @@ def show_answer(answer: dict) -> None:
     if answer.get("strength"):
         st.markdown(f"**Evidence: {answer['strength']}** · {answer.get('strength_reason', '')}")
     if answer["written_by"] == "ai" or not answer["evidence"] or answer.get("strength") == "Unclear":
-        st.markdown(text(_days(answer["text"])))
+        st.markdown(text(nice_days(answer["text"])))
     else:
         st.caption("The local AI is off or its answer failed our checks, so here are the facts themselves.")
     if answer["evidence"]:
@@ -379,7 +379,7 @@ def show_answer(answer: dict) -> None:
                 link = f" · [open original]({e['url']})" if e["url"] else ""
                 at = e["time"] or ""
                 at = "" if not at else day(at) if len(at) == 10 else moment(at)
-                st.markdown(f"**{e['id']}** {text(_days(e['text']))}  \n:gray[{text(e['source'])}"
+                st.markdown(f"**{e['id']}** {text(nice_days(e['text']))}  \n:gray[{text(e['source'])}"
                             f"{', ' if at else ''}{at}]{link}")
 
 
@@ -441,8 +441,8 @@ const ranges = (chart, first, last, chosen) => {
 
 def line_chart(lines: list[dict], *, unit: str, height: int = 340, ranges: bool = True, panel: bool = False) -> None:
     """Lines by day. Each is {name, color, points: [(date, value)], dashed}. The names above the chart show the values
-    of the day under the pointer. `unit` is "₹" or "%". With `panel` it sits on the dark panel. A line with `fill` is
-    shaded below."""
+    of the day under the pointer. `unit` is "₹", "$" or "%". With `panel` it sits on the dark panel. A line with
+    `fill` is shaded below."""
     ink, grid = ("#b9c2d9", "#2a355a") if panel else _chart_ink()
     series = [{"name": line["name"], "color": line["color"], "dashed": line.get("dashed", False),
                "fill": line.get("fill", False),
@@ -458,7 +458,8 @@ def line_chart(lines: list[dict], *, unit: str, height: int = 340, ranges: bool 
 <script>
 const d = {payload}, L = LightweightCharts, key = document.getElementById('k');
 const show = v => d.unit === '%' ? (v > 0 ? '+' : '') + v.toFixed(1) + '%'
-  : (v < 0 ? '-' : '') + '₹' + Math.abs(Math.round(v)).toLocaleString('en-IN');
+  : (v < 0 ? '-' : '') + d.unit +
+    Math.abs(Math.round(v)).toLocaleString(d.unit === '₹' ? 'en-IN' : 'en-US');
 const chart = L.createChart(document.getElementById('c'), {{autoSize: true,
   layout: {{background: {{color: 'transparent'}}, textColor: d.ink, attributionLogo: true,
     panes: {{separatorColor: d.grid}}, fontFamily: "'Anek Latin', system-ui, sans-serif"}},

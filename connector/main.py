@@ -14,7 +14,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from pydantic import BaseModel, Field
 
-from engine import config, database, events, forecasts, indicators, market, portfolio, returns, screener
+from engine import backtest, config, database, events, forecasts, indicators, market, portfolio, returns, screener
 from engine.evidence import as_dicts, number
 from leo import detective, leo
 from sources import news
@@ -137,6 +137,22 @@ def scan_market(market_code: Market, filters: list[Filter] | None = None, sector
 
 
 @tool
+def backtest_rule(symbol: Symbol, rule: Literal["trend", "dip", "breakout"] = "trend",
+                  settings: Annotated[dict[str, int] | None, Field(
+                      description="trend: short, long (days). dip: buy, sell (RSI). breakout: high, low (days)")
+                  ] = None,
+                  cost_pct: Annotated[float, Field(ge=0, le=5)] = backtest.COST_PCT):
+    """How a simple trading rule would have done on one stock's past prices, next to holding it and to the index, and
+    how the same rule did on every followed stock of that market. Always give the comparison with holding, the notes,
+    and on how many stocks it beat holding. A past result is not a forecast or a reason to trade."""
+    found = backtest.run(symbol, rule, settings, cost_pct)
+    code = database.instrument(symbol)["market"]
+    wide = backtest.everywhere(code, rule, settings, cost_pct) if code in backtest.INDEX else None
+    return {**{k: v for k, v in found.items() if k != "lines"}, "trades": found["trades"][-50:],
+            "on_every_followed_stock": wide and {k: v for k, v in wide.items() if k != "rows"}}
+
+
+@tool
 def get_data_status():
     """What is saved on this computer and how fresh it is. Check it first when a result is empty or looks old."""
     return {
@@ -175,7 +191,7 @@ def get_portfolio():
     return market.plain({**portfolio.summary(), "against_nifty50": returns.against_nifty()})
 
 
-TOOLS = [search_instruments, get_quote, get_price_history, get_calendar, research_stock, why_did_it_move,
+TOOLS = [search_instruments, get_quote, get_price_history, get_calendar, research_stock, why_did_it_move, backtest_rule,
          get_unusual_moves, get_market, scan_market, get_news, get_forecast, get_data_status]
 
 

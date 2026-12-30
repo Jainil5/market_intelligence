@@ -20,6 +20,7 @@ from pydantic import BaseModel, Field
 from brokers import csv_import, tradebook
 from engine import (
     alerts,
+    backtest,
     compare,
     config,
     database,
@@ -163,6 +164,25 @@ def compare_prices(symbols: Annotated[list[str], Query(description="1 to 5 symbo
                    days: Annotated[int, Query(ge=5, le=1825)] = 365):
     """How several stocks, indices or coins moved over the same time."""
     return compare.compare(symbols, days)
+
+
+class RuleTest(BaseModel):
+    rule: Literal["trend", "dip", "breakout"] = "trend"
+    settings: dict[str, int] = Field({}, description="trend: short, long (days). dip: buy, sell (RSI). "
+                                     "breakout: high, low (days). Leave out for the usual ones.")
+    cost_pct: Annotated[float, Field(ge=0, le=5)] = backtest.COST_PCT
+
+
+@app.post("/backtest/{symbol}", tags=["markets"])
+def test_a_rule(symbol: str, body: RuleTest):
+    """How a simple rule would have done on past prices, next to holding the stock and to the index."""
+    return backtest.run(symbol, body.rule, body.settings, body.cost_pct)
+
+
+@app.post("/backtest-all/{code}", tags=["markets"])
+def test_a_rule_everywhere(code: Literal["IN", "US"], body: RuleTest):
+    """The same rule on every followed stock, to see if one good result was luck."""
+    return backtest.everywhere(code, body.rule, body.settings, body.cost_pct)
 
 
 @app.get("/dividends/{symbol}", tags=["markets"])
