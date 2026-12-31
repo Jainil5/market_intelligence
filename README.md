@@ -46,6 +46,7 @@ mi pipeline            # Spark: check old forecasts, retrain if needed, make new
 | Tab | What is in it |
 |---|---|
 | Today | Your profit against the Nifty 50, markets, biggest moves, watchlist, news about what you own |
+| What matters | The few things to look at today, why your money moved, red flags in company notices, tax dates, a monthly review |
 | Portfolio | Holdings, a check-up of how your money is spread, return against the Nifty 50, dividends, capital gains for tax, trades, adding and importing |
 | Stock | Chart, why it moved, company numbers, dividends, news, forecast |
 | Compare | Up to five stocks, indices or coins on one chart, and whether they move together |
@@ -117,6 +118,7 @@ itself, so nothing needs to be left running. It then has these tools, all read-o
 | `search_instruments` | Symbols by name |
 | `backtest_rule` | How a simple rule would have done on past prices |
 | `get_unusual_moves` | Stocks that moved far more than usual, and the filings and news around that time |
+| `get_red_flags` | Warning signs in the titles of company notices |
 | `get_calendar` | Results, dividends, bonuses and splits that are coming up |
 | `get_quote`, `get_price_history` | Latest price; daily, weekly or monthly candles with indicators |
 | `research_stock` | One stock: move, trend, fundamentals, news, forecasts |
@@ -124,7 +126,7 @@ itself, so nothing needs to be left running. It then has these tools, all read-o
 | `get_market`, `scan_market` | A whole market: summary, or the stock screener |
 | `get_news`, `get_forecast` | Headlines and filings; model estimates with their track record |
 | `get_data_status` | What is saved and how fresh it is |
-| `get_portfolio`, `get_portfolio_checkup` | Your holdings and how they are spread. **Off** unless you set `MI_MCP_PORTFOLIO` to `1` |
+| `get_portfolio`, `get_portfolio_checkup`, `get_what_matters`, `get_tax_dates`, `get_monthly_review` | Your holdings, how they are spread, what needs a look, tax dates and the monthly review. **Off** unless you set `MI_MCP_PORTFOLIO` to `1` |
 
 What Claude reads is sent to Anthropic. That is why the portfolio is off by default. The connector works with Claude
 on this computer (Claude Desktop and Claude Code), not with claude.ai in a browser.
@@ -149,6 +151,21 @@ found". News at the same time is a clue, not proof.
 After 19:10 (Indian time) the worker sends one message if a stock you own or watch is on the list. US stocks follow the
 next morning. The list of filings comes from the file NSE publishes each trading day. It gives the day of a filing but not
 the hour. Moves from before you first ran the app can only be checked for the past 35 days.
+
+### What matters
+
+- **Look at:** at most three things a day, and what was put aside with the reason. Serious warnings are always shown. The
+  day's move is compared with a usual day for your holdings.
+- **Why it moved:** each holding's change in rupees, split into the market, its sector and the stock itself.
+- **Red flags:** an auditor leaving, a missed payment, pledged shares, a rating cut, fraud, late results, fines, managers
+  leaving, and large sellers from NSE's lists. They are found by the words in the title of each notice, so some are missed.
+  A flag is a reason to open the notice, not proof.
+- **Tax dates:** shares that turn long-term soon, the unused tax-free limit, losses on paper, and advance tax dates. The
+  amounts are estimates at the plain rates. It does not tell you to sell.
+- **Monthly review:** three things that changed and one to check. The last month of a quarter shows all three months.
+
+A serious warning about something you own is sent at once. Turn on **One message a day** to get the rest in one evening
+message, and none when there is nothing to say.
 
 ### Portfolio check-up
 
@@ -360,6 +377,8 @@ broker's tax report. It does not work out the tax you owe.
 ## Not built yet
 
 - Angel One sync
+- Mutual funds, and a check of what they cost you. This needs a statement from CAMS or KFintech.
+- One view for a whole family, bank balances and subscriptions. These need consent and data that a private app cannot get.
 
 ## Development
 

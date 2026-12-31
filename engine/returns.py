@@ -261,10 +261,11 @@ def dividends() -> dict:
             "left_out": [{"symbol": s, "reason": why} for s, why in sorted(g["left_out"].items())]}
 
 
-def history() -> dict:
+def history(by_stock: bool = False) -> dict:
     """Day by day in rupees, for a chart: money put in, what it became, and the same money in the Nifty 50.
 
     Money taken out and dividends stay in the lines, so selling does not look like a loss. Whole-number accuracy only.
+    With `by_stock`, also what each stock had gained by each day, as {symbol: {day: rupees}}.
     """
     g = _gather()
     days = [d for d in g["index"].days if g["pieces"] and
@@ -274,7 +275,7 @@ def history() -> dict:
     at = pd.Index(days)
     index = pd.Series({d: float(g["index"].points[d]) for d in days})
     totals = {k: pd.Series(0.0, at) for k in ("put_in", "yours", "nifty")}
-    start, not_shown = days[0], []
+    start, not_shown, gains = days[0], [], {}
     for symbol, pieces in g["pieces"].items():
         price = pd.Series({r["date"]: r["close"] for r in database.rows(
             "SELECT date, close FROM candles WHERE symbol = ? ORDER BY date", (symbol,))}, dtype=float)
@@ -306,7 +307,7 @@ def history() -> dict:
         if g["info"][symbol]["currency"] == "USD":
             rate = pd.Series({d: float(r) for d, r in g["rates"].points.items()}).sort_index()
             price *= rate.reindex(rate.index.union(at)).ffill().reindex(at)
-        yours = (units * price).fillna(0.0)
+        yours, before = (units * price).fillna(0.0), totals["put_in"].copy()
         for p in pieces:
             cost, bought = float(p["cost"]), p["bought"]
             totals["put_in"][at >= bought] += cost
@@ -319,5 +320,7 @@ def history() -> dict:
         for d in g["paid"].get(symbol, []) if g["with_dividends"] else []:
             yours[at >= d["date"]] += float(d["amount"])
         totals["yours"] += yours
+        gains[symbol] = yours - (totals["put_in"] - before)
     frame = pd.DataFrame(totals)[at >= start].round(2)
-    return {"days": [{"date": d, **row} for d, row in frame.to_dict("index").items()], "not_shown": not_shown}
+    return {"days": [{"date": d, **row} for d, row in frame.to_dict("index").items()], "not_shown": not_shown,
+            **({"stocks": {s: g[at >= start].to_dict() for s, g in gains.items()}} if by_stock else {})}

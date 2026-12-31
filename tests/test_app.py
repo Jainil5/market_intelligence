@@ -14,7 +14,9 @@ TABS = [("portfolio.py", "portfolio-tab", t) for t in
         ("Holdings", "Check-up", "Against the Nifty 50", "Dividends", "Tax", "Trades", "Add or import")] + [
        ("stock.py", "stock-tab", t) for t in ("Chart", "Why it moved", "Company", "Dividends", "News", "Forecast")] + [
        ("data.py", "data-tab", t) for t in ("Prices and news", "Backup", "Connections")] + [
-       ("backtest_page.py", "backtest-tab", t) for t in ("Summary", "On every stock", "Every trade", "Report")]
+       ("backtest_page.py", "backtest-tab", t) for t in ("Summary", "On every stock", "Every trade", "Report")] + [
+       ("matters_page.py", "matters-tab", t) for t in
+       ("Look at", "Why it moved", "Red flags", "Tax dates", "Monthly review")]
 
 
 @pytest.mark.parametrize("page,key,tab", TABS)

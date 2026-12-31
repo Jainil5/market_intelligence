@@ -4,6 +4,7 @@ from datetime import UTC, date, datetime, timedelta
 
 from engine import checkup, config, database, events, forecasts, market, notify, portfolio
 from engine.text import money, moved
+from leo import monthly, worry
 from sources import news
 
 INDIA = market.ZONES["IN"]
@@ -91,7 +92,12 @@ def _week_changes(today: date) -> dict[str, float]:
 def morning(today: date) -> str:
     owned = {s: market.quote(s) for s in portfolio.owned_symbols()}
     changes = {s: float(q["change_pct"]) for s, q in owned.items() if q and q["change_pct"] is not None}
-    lines = _portfolio(changes, "in their latest session") + _markets() + _coming_up(today) + _own_news(1, 5)
+    lines = _portfolio(changes, "in their latest session")
+    if lines:
+        found = worry.build(today)
+        lines[1:1] = [] if found["prices_old"] else [found["today"]]
+        lines += [one] if (one := worry.one_line(found)) else []
+    lines += _markets() + _coming_up(today) + _own_news(1, 5)
     return "\n".join(lines or ["No prices are saved yet. Run: mi download"])
 
 
@@ -112,10 +118,17 @@ def weekly(today: date) -> str:
 def make(kind: str, today: date | None = None) -> bool:
     """Save today's brief as a notification. Returns False if it already exists."""
     today = today or datetime.now(INDIA).date()
-    title, text = {"morning": ("Morning brief", morning), "weekly": ("Weekly report", weekly)}[kind]
+    title, text = {"morning": ("Morning brief", morning), "weekly": ("Weekly report", weekly),
+                   "monthly": ("Review of", monthly.write)}[kind]
+    key, when = f"{kind}:{today}", f", {today:%d %b %Y}"
+    if kind == "monthly":  # once for each month, on whichever day the laptop is first on
+        month = monthly.before(today)
+        key, when = f"monthly:{month}", f" {monthly.name(month)}"
     with database.connect() as db:
-        if db.execute("SELECT 1 FROM notifications WHERE key = ?", (f"{kind}:{today}",)).fetchone():
+        if db.execute("SELECT 1 FROM notifications WHERE key = ?", (key,)).fetchone():
             return False
     body = text(today)
+    if not body:
+        return False
     with database.connect() as db:
-        return notify.queue(db, "brief", f"{title}, {today:%d %b %Y}", body, key=f"{kind}:{today}")
+        return notify.queue(db, "brief", f"{title}{when}", body, key=key)

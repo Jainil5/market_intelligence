@@ -112,7 +112,7 @@ def test_questions_reach_the_right_agents(give_prices):
     assert leo.ask("tell us about crypto")["evidence"] == []
     assert "no priced holdings" in leo.ask("Why is my portfolio down?")["text"]
     portfolio.add(symbol="RELIANCE", type="buy", quantity=1, price=900, date="2024-01-01")
-    assert "The portfolio gained" in leo.ask("Why is my portfolio up?")["text"]
+    assert "Your holdings gained" in leo.ask("Why is my portfolio up?")["text"]
     advice = leo.ask("Should I buy Reliance?")
     assert advice["note"] == leo.NO_ADVICE and advice["symbols"] == ["RELIANCE"]
 

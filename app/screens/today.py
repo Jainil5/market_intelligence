@@ -4,7 +4,7 @@ import streamlit as st
 
 from app import ui
 from engine import config, database, events, market, portfolio, returns
-from leo import detective
+from leo import detective, worry
 from sources import news
 
 ui.page("Today")
@@ -53,6 +53,15 @@ def money_panel(total: dict) -> None:
 if portfolio.transactions():
     summary = portfolio.summary()
     money_panel(summary["total"])
+    if portfolio.owned_symbols():
+        matters = worry.build()
+        with st.container(border=True, key="matters"):
+            st.markdown(f"**{ui.text(worry.headline(matters))}**"
+                        + ("" if matters["prices_old"] else f"  \n{ui.text(matters['today'])}"))
+            for i in matters["look"]:
+                st.markdown(f"- {ui.text(ui.nice_days(i['title']))}")
+            if st.button("See what matters", type="tertiary", icon=":material/visibility:"):
+                st.switch_page("screens/matters_page.py")
     if summary["not_in_total"]:
         st.warning("Not fully counted: " + "; ".join(f"{m['symbol']} ({m['reason']})" for m in summary["not_in_total"]))
 if not have_prices or not portfolio.transactions():

@@ -33,12 +33,14 @@ from engine import (
     market,
     notify,
     portfolio,
+    redflags,
     report,
     returns,
     screener,
     tax,
+    taxwatch,
 )
-from leo import briefs, client, detective, draft_alert, leo
+from leo import briefs, client, detective, draft_alert, leo, monthly, mywhy, worry
 from sources import news
 
 LOCAL = {"127.0.0.1", "localhost", "::1"}
@@ -289,6 +291,46 @@ def portfolio_checkup():
     return market.plain(checkup.build())
 
 
+@app.get("/portfolio/matters", tags=["portfolio"])
+def portfolio_matters():
+    """The few things that need a look today, and what was checked and put aside."""
+    return market.plain(worry.build())
+
+
+@app.put("/portfolio/one-message", status_code=204, tags=["portfolio"])
+def portfolio_one_message(on: bool):
+    """Turn several messages a day into one in the evening. Price alerts and serious warnings still come at once."""
+    worry.set_one_message(on)
+
+
+@app.get("/portfolio/why", tags=["portfolio"])
+def portfolio_why():
+    """The latest session in rupees: what the market, the sectors and the stocks themselves did to your holdings."""
+    return market.plain(mywhy.build())
+
+
+@app.get("/portfolio/tax-dates", tags=["portfolio"])
+def portfolio_tax_dates():
+    """What tax dates would change for the Indian shares you own. Estimates at the plain rates, and no advice."""
+    return market.plain(taxwatch.build())
+
+
+@app.get("/portfolio/review", tags=["portfolio"])
+def portfolio_review(month: Annotated[str | None, Query(pattern=r"^\d{4}-(0[1-9]|1[0-2])$")] = None):
+    """A finished month, such as 2026-11: three things that changed and one to check. The default is the last one."""
+    found = monthly.build(month)
+    return market.plain({**found, "summary": monthly.verdict(found)})
+
+
+@app.get("/red-flags", tags=["market"])
+def red_flags(symbol: Annotated[list[str] | None, Query(max_length=50)] = None, mine: bool = False,
+              days: Annotated[int, Query(ge=1, le=365)] = 30):
+    """Warning signs in the titles of company notices. A flag is a reason to open the notice, not proof."""
+    wanted = ([database.instrument(s)["symbol"] for s in symbol] if symbol else
+              portfolio.owned_symbols() if mine else None)
+    return redflags.find(wanted, days)
+
+
 @app.put("/portfolio/limit", tags=["portfolio"])
 def largest_share(percent: Annotated[Decimal | None, Query(ge=1, le=99)] = None):
     """Send a message when one stock grows past this share of the portfolio. Leave it out to turn that off."""
@@ -453,9 +495,9 @@ def notifications(limit: Limit = 50):
 
 
 @app.get("/briefs/{kind}", tags=["alerts"])
-def brief(kind: Literal["morning", "weekly"]):
+def brief(kind: Literal["morning", "weekly", "monthly"]):
     """What the brief would say right now."""
-    write = briefs.morning if kind == "morning" else briefs.weekly
+    write = {"morning": briefs.morning, "weekly": briefs.weekly, "monthly": monthly.write}[kind]
     return {"kind": kind, "text": write(datetime.now(briefs.INDIA).date())}
 
 

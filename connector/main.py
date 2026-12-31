@@ -24,11 +24,13 @@ from engine import (
     indicators,
     market,
     portfolio,
+    redflags,
     returns,
     screener,
+    taxwatch,
 )
 from engine.evidence import as_dicts, number
-from leo import detective, leo
+from leo import detective, leo, monthly, mywhy, worry
 from sources import news
 
 INSTRUCTIONS = """Market data for Indian stocks, US stocks, Bitcoin and Ethereum, from the user's own computer.
@@ -98,6 +100,17 @@ def get_calendar(symbols: Annotated[list[str] | None, Field(description="Leave o
     wanted = [database.instrument(s)["symbol"] for s in symbols] if symbols else None
     found = events.upcoming(wanted, days)
     return {"notices_up_to": events.read_up_to(), "count": len(found), "events": found[:100]}
+
+
+@tool
+def get_red_flags(symbols: Annotated[list[str] | None, Field(description="Leave out for every followed company",
+                                                             max_length=50)] = None,
+                  days: Annotated[int, Field(ge=1, le=365)] = 30):
+    """Warning signs in company notices: an auditor leaving, pledged shares, missed payments, rating cuts, fraud, fines,
+    managers leaving, large sellers. Found by the words in each title, so give the link and say it is not proof."""
+    wanted = [database.instrument(s)["symbol"] for s in symbols] if symbols else None
+    found = redflags.find(wanted, days)
+    return {"count": len(found), "flags": found[:60]}
 
 
 @tool
@@ -211,8 +224,33 @@ def get_portfolio_checkup():
     return market.plain(checkup.build())
 
 
+@tool
+def get_what_matters():
+    """The few things in the user's portfolio that need a look today, what was put aside, and why their money moved in
+    the latest session: the market, the sectors, or the stocks themselves. Do not say what to buy or sell."""
+    return market.plain({**worry.build(), "why": mywhy.build()})
+
+
+@tool
+def get_tax_dates():
+    """What tax dates would change for the Indian shares the user owns: shares turning long-term, the unused tax-free
+    limit, losses on paper. Estimates at plain rates. Explain them with their notes; do not say to sell."""
+    return market.plain(taxwatch.build())
+
+
+@tool
+def get_monthly_review(month: Annotated[str | None, Field(
+        pattern=r"^\d{4}-(0[1-9]|1[0-2])$", description="Such as 2026-11; the last one if left out")] = None):
+    """A finished month of the user's portfolio: gain next to the Nifty 50, three changes and one thing to check."""
+    found = monthly.build(month)
+    return market.plain({**found, "summary": monthly.verdict(found)})
+
+
 TOOLS = [search_instruments, get_quote, get_price_history, get_calendar, research_stock, why_did_it_move, backtest_rule,
-         get_unusual_moves, get_market, scan_market, get_news, get_forecast, get_data_status]
+         get_unusual_moves, get_red_flags, get_market, scan_market, get_news, get_forecast, get_data_status]
+
+
+PRIVATE = [get_portfolio, get_portfolio_checkup, get_what_matters, get_tax_dates, get_monthly_review]
 
 
 def shares_portfolio() -> bool:
@@ -222,7 +260,7 @@ def shares_portfolio() -> bool:
 def build() -> MCPServer:
     server = MCPServer("market-intelligence", title="Market Intelligence", instructions=INSTRUCTIONS,
                        log_level="WARNING")
-    for function in [*TOOLS, *([get_portfolio, get_portfolio_checkup] if shares_portfolio() else [])]:
+    for function in [*TOOLS, *(PRIVATE if shares_portfolio() else [])]:
         server.tool(annotations=ToolAnnotations(read_only_hint=True))(function)
     return server
 

@@ -3,7 +3,9 @@
 Alerts are checked every minute. Prices and news stay fresh, and once a day the model's old forecasts are
 checked and new ones are made. The morning brief comes at 08:00 and the weekly report on Saturday at 09:00.
 Unusual moves in the user's stocks are reported after 19:10, and those in the US in the morning.
-A reminder of tomorrow's results and dividends comes at 20:00. What the user entered is backed up at 21:10.
+A reminder of tomorrow's results and dividends comes at 20:00. If the user asked for one message a day, the last two
+become one evening message about what needs a look. A serious red flag is always told at once.
+The review of last month comes on the 1st. What the user entered is backed up at 21:10.
 Jobs only run while the laptop is awake.
 """
 
@@ -14,8 +16,8 @@ from datetime import date, datetime
 
 from apscheduler.schedulers.blocking import BlockingScheduler
 
-from engine import alerts, backup, checkup, config, database, download, events, market, notify, portfolio
-from leo import briefs, detective
+from engine import alerts, backup, checkup, config, database, download, events, market, notify, portfolio, redflags
+from leo import briefs, detective, worry
 from sources import news
 
 log = logging.getLogger("worker")
@@ -35,8 +37,11 @@ def _logged(name: str, work) -> None:
 def news_job() -> None:
     def work():
         new, failures = news.refresh()
-        return [f"{new} new items", *failures, *events.refresh()]
+        failures += events.refresh()
+        redflags.warn()
+        return [f"{new} new items", *failures]
     _logged("news", work)
+    notify.deliver()
 
 
 def daily_job() -> None:
@@ -51,11 +56,15 @@ def daily_job() -> None:
 def evening_job() -> None:
     """After India's session: its closing prices, the newest filings, then what moved in an unusual way."""
     _logged("prices", download.prices)
+    _logged("large deals", redflags.refresh)
     news_job()
     moves_job()
 
 
 def moves_job() -> None:
+    """One message for each market, unless the user has asked for one message a day."""
+    if worry.one_message():
+        return
     for code in detective.MARKETS:
         try:
             detective.report(code)
@@ -94,12 +103,17 @@ def brief_job(now: datetime | None = None) -> None:
     now = now or datetime.now(briefs.INDIA)
     if now.hour >= 8:
         market.freshen(portfolio.owned_symbols())
-        checkup.watch()
+        if not worry.one_message():
+            checkup.watch()
         briefs.make("morning", now.date())
+        briefs.make("monthly", now.date())
     if now.weekday() == 5 and now.hour >= 9:
         briefs.make("weekly", now.date())
     if now.hour >= 20:  # NSE's notices of the day are out by then
-        events.remind(now)
+        if worry.one_message():
+            worry.tell(now)
+        else:
+            events.remind(now)
     notify.deliver()
 
 

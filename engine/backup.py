@@ -28,7 +28,7 @@ FORECASTS = ["symbol", "kind", "horizon", "as_of", "base_price", "predicted_pric
              "created_at", "actual_date", "actual_price", "checked_at"]
 INSTRUMENTS = ["symbol", "name", "market", "currency", "sector", "yahoo"]
 # Only choices of the user. Everything else in this table belongs to this computer or is fetched again.
-SETTINGS = re.compile(r"top|largest_share|largest_share_told|share_change:.+")
+SETTINGS = re.compile(r"top|largest_share|largest_share_told|one_message|share_change:.+")
 _NAME = re.compile(r"market-intelligence-(\d{4}-\d{2}-\d{2})\.json")
 
 

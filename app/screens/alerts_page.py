@@ -73,7 +73,7 @@ with have:
 st.subheader("Messages")
 messages = notify.latest(20)
 if not messages:
-    st.write("Fired alerts, the morning brief and the weekly report will appear here.")
+    st.write("Fired alerts, the morning brief, the weekly report and the monthly review will appear here.")
 for n in messages:
     with st.expander(f"{ui.text(n['title'])} · {ui.moment(n['created_at'])}"):
         st.text(n["text"])

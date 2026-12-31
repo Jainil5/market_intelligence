@@ -16,10 +16,11 @@ st.logo(STATIC / "logo.svg", size="large")
 if config.is_demo():
     st.caption("Demo mode: every price, headline and holding here is made up.")
 
-# The five used every day stay in view; the rest are one press away.
+# The six used every day stay in view; the rest are one press away.
 st.navigation({
     "": [
         st.Page("screens/today.py", title="Today", icon=":material/today:", default=True),
+        st.Page("screens/matters_page.py", title="What matters", icon=":material/visibility:", url_path="matters"),
         # Zerodha sends the user back to /Portfolio after a login, so this address must not change.
         st.Page("screens/portfolio.py", title="Portfolio", icon=":material/account_balance_wallet:",
                 url_path="Portfolio"),

@@ -92,8 +92,8 @@ def _unsure(t: dict) -> bool:
 
 # --- Matching sales to purchases ---
 
-def _match(history: list[dict], known: dict[tuple[str, str], str]) -> tuple[list, list, list, list]:
-    """Sales of one stock in one account: (delivery sales, same-day trades, unanswered share changes, real splits).
+def _match(history: list[dict], known: dict[tuple[str, str], str]) -> tuple[list, list, list, list, list]:
+    """One stock in one account: (delivery sales, same-day trades, unanswered share changes, real splits, open lots).
 
     Shares bought and sold on the same day are matched with each other first. Only the rest uses up older shares.
     """
@@ -145,8 +145,8 @@ def _match(history: list[dict], known: dict[tuple[str, str], str]) -> tuple[list
             if trades and t["id"] > first:
                 change(t)
     sales: list[portfolio.Sale] = []
-    portfolio.replay(entries, sales)
-    return sales, same_day, open_questions, splits
+    lots, _ = portfolio.replay(entries, sales)
+    return sales, same_day, open_questions, splits, lots
 
 
 def _price_2018(symbol: str) -> Decimal | None:
@@ -238,7 +238,7 @@ def summary() -> dict:
     for (symbol, account), history in groups.items():
         if info[symbol]["market"] != "IN" or not any(t["type"] == "sell" for t in history):
             continue
-        sales, same_day, unanswered, splits = _match(history, known)
+        sales, same_day, unanswered, splits, _ = _match(history, known)
         for s, intraday in [*((s, True) for s in same_day), *((s, False) for s in sales)]:
             year = year_of(s.sold)
             if not s.bought:

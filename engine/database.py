@@ -57,6 +57,10 @@ CREATE TABLE IF NOT EXISTS events (
 CREATE TABLE IF NOT EXISTS announcements (  -- NSE gives their day but no hour, so they are kept apart from filings
   symbol TEXT NOT NULL REFERENCES instruments(symbol), date TEXT NOT NULL, title TEXT NOT NULL,
   PRIMARY KEY (symbol, date, title));
+CREATE TABLE IF NOT EXISTS deals (  -- large trades with the name of who traded, from NSE
+  symbol TEXT NOT NULL REFERENCES instruments(symbol), date TEXT NOT NULL, who TEXT NOT NULL, side TEXT NOT NULL,
+  quantity TEXT NOT NULL, price TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS deals_day ON deals (date, symbol);
 CREATE TABLE IF NOT EXISTS explanations (
   id INTEGER PRIMARY KEY, symbol TEXT NOT NULL, date TEXT NOT NULL, text TEXT NOT NULL,
   strength TEXT NOT NULL, evidence TEXT NOT NULL, created_at TEXT NOT NULL);

@@ -6,11 +6,12 @@ and its answer is shown only if it passes leo/checks.py. Without the AI, the evi
 
 import json
 import re
+from datetime import date
 
-from engine import backtest, checkup, config, database, events, market, portfolio, returns, tax
+from engine import backtest, checkup, config, database, events, market, portfolio, redflags, returns, tax, taxwatch
 from engine.evidence import Evidence, as_dicts, number
 from engine.text import money, moved
-from leo import checks, client, detective, prompts
+from leo import checks, client, detective, monthly, mywhy, prompts, worry
 from leo.agents import DataAgent, NewsAgent, ResearchAgent
 from leo.agents import strength as _strength
 from sources import news as news_source
@@ -84,25 +85,74 @@ def analyse(symbol: str) -> dict:
 
 
 def portfolio_today() -> dict:
-    """Why is my portfolio up or down today?"""
-    summary = portfolio.summary()
-    held = [h for h in summary["holdings"] if h["value_inr"] is not None and h["today_change"] is not None]
-    if not held:
+    """Why is my portfolio up or down today? Split into the market, sectors and the stocks themselves."""
+    found = mywhy.build()
+    if not found["holdings"]:
         return _answer("", [], empty="There are no priced holdings yet.")
-    rate = {"INR": 1, "USD": summary["usd_inr"]["rate"] if summary["usd_inr"] else None}
-    change = lambda h: h["today_change"] * rate[h["currency"]]  # noqa: E731
-    total = summary["total"]["today_change"]
-    word = "gained" if total > 0 else "lost" if total < 0 else "changed by"
-    evidence = [Evidence("portfolio", f"The portfolio {word} {money(abs(total), 'INR')} in the latest session. "
-                         f"It is worth {money(summary['total']['value'], 'INR')}.", "Your holdings")]
-    for h in sorted(held, key=lambda h: -abs(change(h)))[:3]:
-        quote = market.quote(h["symbol"])
-        amount = change(h)
-        part = "added" if amount > 0 else "took away" if amount < 0 else "changed it by"
-        evidence.append(Evidence("portfolio", f"{h['name']} {moved(quote['change_pct'])} and {part} "
-                                 f"{money(abs(amount), 'INR')}.", quote["source"], quote["time"], symbol=h["symbol"]))
-        evidence += news.around(h["symbol"], quote["date"], limit=2)
+    evidence = [Evidence("portfolio", mywhy.line(found), "Your holdings", found["date"])]
+    for h in [h for h in found["holdings"] if h["reason"]]:
+        part = "added" if h["change"] > 0 else "took away" if h["change"] < 0 else "changed it by"
+        evidence.append(Evidence("portfolio", f"{h['name']} {moved(float(h['change_pct']))} and {part} "
+                                 f"{money(abs(h['change']), 'INR')}.", "Your holdings", h["date"], symbol=h["symbol"]))
+        evidence += [Evidence("news", e["text"], e["source"], e["time"], e["url"], h["symbol"])
+                     for e in h["evidence"][:2]]
+        if not h["evidence"]:
+            evidence.append(Evidence("news", f"{h['name']}: {h['reason']}", "Saved filings and news",
+                                     symbol=h["symbol"]))
     return _answer("Why did my portfolio change today?", evidence, length="three or four")
+
+
+def should_i_worry() -> dict:
+    """What needs a look today among what the user owns, and what was put aside."""
+    if not portfolio.owned_symbols():
+        return _answer("", [], empty="Add what you own on the Portfolio page first.")
+    found = worry.build()
+    facts = [Evidence("portfolio", worry.headline(found), "Your holdings, their notices and prices")]
+    if not found["prices_old"]:
+        facts.append(Evidence("portfolio", found["today"], "Your holdings"))
+    facts += [Evidence("news", f"{i['title']}. {i['text']}", i["source"], url=i["url"], symbol=i["symbol"])
+              for i in found["look"]]
+    return _answer("Is there something in my portfolio that needs a look?", facts, length="three or four")
+
+
+def warning_signs(symbols: list[str], days: int = 90) -> dict:
+    """Warning signs in the titles of company notices."""
+    found = redflags.find(symbols, days)
+    facts = [Evidence("filing", f"{f['name']}: {f['label'].lower()}. {f['meaning']} The notice says: {f['title']}",
+                      f["source"], f["date"], f["url"], f["symbol"]) for f in found[:6]]
+    if len(found) > 6:
+        facts.append(Evidence("filing", f"There are {len(found) - 6} more on the What matters page.", "Red flags"))
+    return _answer("Are there warning signs in the notices?", facts, length="three or four",
+                   empty=f"I found no warning signs in the titles of the {redflags.checked(symbols, days)} notices "
+                         f"saved for the past {days} days. A title can leave things out.")
+
+
+def tax_dates() -> dict:
+    """What a tax date would change for the shares the user owns. It never says to sell."""
+    found = taxwatch.build()
+    if not found["owns_shares"]:
+        return _answer("", [], empty="I know of no Indian shares that you own. Import your trades on the Portfolio "
+                                     "page.")
+    inr = lambda amount: money(amount, "INR", 0)  # noqa: E731
+    facts = [f"{found['days_left']} days are left in the tax year {found['year']}. {inr(found['limit_left'])} of the "
+             f"tax-free limit for long-term gains is unused, and you have {inr(found['long_on_paper'])} of such "
+             "gains on paper."]
+    facts += [f"{t['name']} turns long-term on {t['long_from']}. Tax on a sale would be about {inr(t['tax_before'])} "
+              f"before that day, and at most {inr(t['tax_from_then'])} from it." for t in found["turning_long"][:3]]
+    facts += [f"{x['name']} has a loss on paper that would lower this year's tax by about {inr(x['less_tax'])}."
+              for x in found["losses"][:2]]
+    facts.append(f"The next date is {found['dates'][0]['date']}. {found['dates'][0]['what']}.")
+    return _answer("Which tax dates matter for my shares?",
+                   [Evidence("portfolio", f, "Your trades and the tax rates") for f in facts], length="three or four")
+
+
+def last_month() -> dict:
+    """The review of the last finished month."""
+    text = monthly.write(date.today())
+    lines = [line.removeprefix("• ") for line in text.splitlines() if not line.endswith(":")]
+    return _answer("How did my last month go?", [Evidence("portfolio", line, "Your trades and saved prices")
+                                                  for line in lines], length="four or five",
+                   empty="There is no finished month to review yet.")
 
 
 def my_return() -> dict:
@@ -257,6 +307,11 @@ _TEST = re.compile(r"\bback-?\s?test\w*|\bwould\b.*\b(?:have )?(?:work\w*|done|m
 _RULES = {"dip": r"\bdips?\b|\brsi\b|oversold", "breakout": r"break-?\s?outs?|\bhighs?\b", "trend": r"trend|average"}
 _RISK = re.compile(r"\b(?:risk\w*|diversif\w*|concentrat\w*|spread|crash\w*|bear market|bad market|check-?\s?up|"
                    r"too much|safe)\b", re.I)
+_WORRY = re.compile(r"\b(?:worr\w*|need\w* (?:a look|my attention)|what matters|anything wrong|look at today)\b", re.I)
+_FLAGS = re.compile(r"\b(?:red flags?|warning signs?|pledge\w*|auditors?)\b", re.I)
+_REVIEW = re.compile(r"\b(?:last|past|previous) month\b|\bmonthly review\b", re.I)
+_TAX_DATES = re.compile(r"\b(?:sav\w+|harvest\w*|dates?|deadlines?|limit|advance|before march)\b",
+                        re.I)
 _TAX = re.compile(r"\b(?:tax\w*|capital gains?|ltcg|stcg)\b", re.I)
 _MARKET = {"IN": r"\b(?:india\w*|nifty|sensex|nse|bse)\b", "US": r"\b(?:us|usa|america\w*|wall street|s&p|nasdaq)\b",
            "CRYPTO": r"\bcrypto\w*\b"}
@@ -305,6 +360,10 @@ def ask(question: str, symbol: str | None = None) -> dict:
     elif _TEST.search(question) and not _WHY.search(question) and not _MINE.search(question):
         found = next(iter([*stocks, *symbols]), None)
         used, result = ["data"], try_rule(question, found, next((c for c in markets if c in backtest.INDEX), "IN"))
+    elif _FLAGS.search(question):
+        used, result = ["news"], warning_signs(stocks or portfolio.owned_symbols())
+    elif not stocks and _WORRY.search(question):
+        used, result = ["data", "news"], should_i_worry()
     elif not stocks and _UNUSUAL.search(question):
         codes = [c for c in markets if c in detective.MARKETS] or list(detective.MARKETS)
         used, result = ["research", "news"], unusual_moves(codes)
@@ -322,7 +381,9 @@ def ask(question: str, symbol: str | None = None) -> dict:
             result = _answer(question, evidence, length="three or four")
     elif _MINE.search(question) or _TAX.search(question):
         if _TAX.search(question):
-            used, result = ["data"], my_tax()
+            used, result = ["data"], tax_dates() if _TAX_DATES.search(question) else my_tax()
+        elif _REVIEW.search(question):
+            used, result = ["data", "news"], last_month()
         elif re.search(r"\bdividends?\b", question, re.I):
             used, result = ["data"], my_dividends()
         elif _RISK.search(question):
