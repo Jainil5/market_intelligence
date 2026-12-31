@@ -186,7 +186,7 @@ The app explains costs. It never says to switch.
 Your funds are also in the total on **Today** and **Portfolio**. Shares and funds are shown next to each other, because
 fund prices come once a day, at night. The profit of a fund needs what you paid: a CAS has it, and there is a box for it
 when you add a fund by hand. ETFs trade like shares, so they count with your shares and not with your funds. The
-check-up, the comparison with the Nifty 50, the tax pages and the monthly review are about your shares only.
+check-up, the tax pages and the monthly review are about your shares only.
 
 ### Portfolio check-up
 
@@ -346,6 +346,8 @@ The verdict always compares the model with the simplest guess, "the price will n
 
 ## Compare your return with the Nifty 50
 
+This is about shares. Mutual funds have the same comparison, described at the end.
+
 **Portfolio**, then **Against the Nifty 50**, shows your return a year (XIRR) next to the index, day by day and by stock. Each time you bought, the same rupees go into
 the index at that day's close. When you sold, that index holding is sold too.
 
@@ -364,6 +366,11 @@ file covers at most a year, so download every year. On the **Add or import** tab
 - If dividends cannot be looked up, the page says so. Your brokerage and taxes are left out.
 - A return a year is only shown once your first trade is a year old, and your money has been in for six months on
   average.
+
+Choose **Mutual funds** on the same tab to compare those, fund by fund. It needs a detailed statement (CAS), or the buy date
+and amount for a fund you add by hand. Both sides stop at the newest fund price. Units from before the statement begins
+count from its first day. A fund with a missing amount is left out, with the reason. There is no day-by-day chart,
+because AMFI's old prices come one whole day at a time.
 
 ## Capital gains for your tax return
 
@@ -398,7 +405,7 @@ broker's tax report. It does not work out the tax you owe.
 ## Not built yet
 
 - Angel One sync
-- Which shares your mutual funds have in common, and mutual funds in the comparison with the Nifty 50
+- Which shares your mutual funds have in common
 - One view for a whole family, bank balances and subscriptions. These need consent and data that a private app cannot get.
 
 ## Development

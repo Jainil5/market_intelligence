@@ -21,6 +21,7 @@ from engine import (
     database,
     events,
     forecasts,
+    fund_returns,
     indicators,
     leaks,
     market,
@@ -214,12 +215,13 @@ def get_forecast(symbol: Symbol):
 @tool
 def get_portfolio():
     """The user's holdings, profit and loss, total in rupees, and return a year against the Nifty 50. `total` and the
-    comparison are about shares and crypto; `with_mutual_funds` is the total of everything."""
+    `against_nifty50` are about shares and crypto; `with_mutual_funds` is the total of everything."""
     market.freshen(["NIFTY50", *portfolio.owned_symbols()])
     summary = portfolio.summary()
     whole = wealth.build(summary)
     return market.plain({**summary, "mutual_funds": whole["mutual_funds"], "with_mutual_funds": whole["total"],
-                         "against_nifty50": returns.against_nifty()})
+                         "against_nifty50": returns.against_nifty(),
+                         "funds_against_nifty50": fund_returns.against_nifty() if whole["mutual_funds"] else None})
 
 
 @tool

@@ -29,6 +29,7 @@ from engine import (
     download,
     events,
     forecasts,
+    fund_returns,
     funds,
     indicators,
     leaks,
@@ -290,6 +291,14 @@ def portfolio_returns():
     """Your return a year, against the same money put into the Nifty 50 on the same days."""
     market.freshen(["NIFTY50", *portfolio.owned_symbols()])
     return market.plain(returns.against_nifty())
+
+
+@app.get("/funds/returns", tags=["funds"])
+def fund_returns_against_nifty():
+    """Your return a year on mutual funds, against the same money put into the Nifty 50 on the same days."""
+    market.freshen(["NIFTY50"])
+    funds.latest()
+    return market.plain(fund_returns.against_nifty())
 
 
 @app.get("/portfolio/checkup", tags=["portfolio"])

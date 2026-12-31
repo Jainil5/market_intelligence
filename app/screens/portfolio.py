@@ -6,7 +6,7 @@ import streamlit as st
 
 from app import ui
 from brokers import csv_import, tradebook, zerodha
-from engine import backup, checkup, config, database, funds, market, portfolio, returns, tax, wealth
+from engine import backup, checkup, config, database, fund_returns, funds, market, portfolio, returns, tax, wealth
 
 ui.page("Portfolio")
 if message := st.session_state.pop("portfolio_message", None):
@@ -98,7 +98,61 @@ def review_trades(found: dict) -> None:
 
 
 def against_nifty() -> None:
-    ui.shares_only()
+    show = {"Shares": shares_against_nifty, "Mutual funds": funds_against_nifty}
+    if not have_trades or not funds.holdings():
+        show["Shares" if have_trades else "Mutual funds"]()
+        return
+    show[st.segmented_control("What to compare", list(show), default="Shares", required=True, key="nifty-what",
+                              label_visibility="collapsed")]()
+
+
+def the_answer(r: dict) -> None:
+    """The four figures and the sentence, the same for shares and for funds."""
+    rate = lambda value: "–" if value is None else f"{value:+.1f}%"  # noqa: E731
+    mine, index, gain, ahead = st.columns(4)
+    mine.metric("Your return a year", rate(r["yearly_pct"]))
+    index.metric("Nifty 50 a year, same money", rate(r["nifty_yearly_pct"]))
+    gain.metric("Your profit", ui.signed(r["gain"], places=0))
+    ahead.metric("Nifty 50 profit, same money", ui.signed(r["nifty_gain"], places=0))
+    word = "more" if r["ahead_by"] >= 0 else "less"
+    ahead_by = ui.text(ui.money(abs(r["ahead_by"]), "INR", 0))
+    st.markdown(f"Since {ui.day(r['since'])}, you made **{ahead_by} {word}** than if you had put the same money "
+                "into the Nifty 50 on the same days, and taken it out when you sold.")
+    if r["too_short"]:
+        st.caption(returns.TOO_SHORT)
+    elif r["yearly_pct"] is None or r["nifty_yearly_pct"] is None:
+        st.caption("There is no single return a year for this pattern of buying and selling.")
+
+
+def funds_against_nifty() -> None:
+    with st.spinner("Comparing your funds with the Nifty 50…"):
+        market.freshen(["NIFTY50"])
+        funds.latest()
+        r = fund_returns.against_nifty()
+    if r["funds"]:
+        the_answer(r)
+        st.markdown("**By fund**")
+        ui.table([{
+            "Name": f["name"], "Kind": f["kind"] or "–", "Held": "Yes" if f["held"] else "Sold", "Since": f["since"],
+            "Put in": f["put_in"], "Profit": f["gain"], "Nifty 50, same money": f["nifty_gain"],
+            "Difference": f["ahead_by"], "A year": f["yearly_pct"], "Nifty 50 a year": f["nifty_yearly_pct"]}
+            for f in r["funds"]],
+            {"Since": "date", "Put in": "money0", "Profit": "gain0", "Nifty 50, same money": "gain0",
+             "Difference": "gain0", "A year": "change", "Nifty 50 a year": "change"},
+            column_config={"Name": st.column_config.TextColumn(width=300)}, key="nifty-funds")
+        if any(f["too_short"] for f in r["funds"]) and not r["too_short"]:
+            st.caption("No return a year is shown for a fund until your money has been in it long enough to mean "
+                       "something.")
+        st.caption(f"Up to {ui.day(r['until'])}, the newest fund price. " + " ".join(r["notes"]))
+    else:
+        st.info("This needs the dates and amounts of your instalments. Import a detailed fund statement on the Money "
+                "leaks page, or add a fund there with its buy date and the amount you paid.")
+        if st.button("Open Money leaks", type="tertiary", icon=":material/water_drop:"):
+            st.switch_page("screens/leaks_page.py")
+    left_out([{"symbol": f["name"], "reason": f["reason"]} for f in r["left_out"]])
+
+
+def shares_against_nifty() -> None:
     with st.spinner("Comparing with the Nifty 50…"):
         r = returns.against_nifty()
         past = returns.history() if r["stocks"] else {"days": []}
@@ -106,20 +160,7 @@ def against_nifty() -> None:
         st.info("This needs the dates you bought. Download your tradebook from Zerodha Console and use "
                 "“Import CSV or Excel” on the “Add or import” tab.")
     else:
-        rate = lambda value: "–" if value is None else f"{value:+.1f}%"  # noqa: E731
-        mine, index, gain, ahead = st.columns(4)
-        mine.metric("Your return a year", rate(r["yearly_pct"]))
-        index.metric("Nifty 50 a year, same money", rate(r["nifty_yearly_pct"]))
-        gain.metric("Your profit", ui.signed(r["gain"], places=0))
-        ahead.metric("Nifty 50 profit, same money", ui.signed(r["nifty_gain"], places=0))
-        word = "more" if r["ahead_by"] >= 0 else "less"
-        ahead_by = ui.text(ui.money(abs(r["ahead_by"]), "INR", 0))
-        st.markdown(f"Since {ui.day(r['since'])}, you made **{ahead_by} {word}** than if you had put the same money "
-                    "into the Nifty 50 on the same days, and taken it out when you sold.")
-        if r["too_short"]:
-            st.caption(returns.TOO_SHORT)
-        elif r["yearly_pct"] is None or r["nifty_yearly_pct"] is None:
-            st.caption("There is no single return a year for this pattern of buying and selling.")
+        the_answer(r)
         if len(past["days"]) > 1:
             colors = ui.PALETTE[ui.theme()]
             profit = lambda key: [(d["date"], round(d[key] - d["put_in"], 2)) for d in past["days"]]  # noqa: E731
@@ -527,8 +568,8 @@ if not have_trades and not funds.holdings():
     st.stop()
 names = {"Holdings": holdings, "Check-up": check_up, "Against the Nifty 50": against_nifty, "Dividends": dividends,
          "Tax": taxes, "Trades": trades, "Add or import": add_or_import}
-if not have_trades:  # the other tabs are about trades
-    names = {k: names[k] for k in ("Holdings", "Add or import")}
+if not have_trades:  # the other tabs are about trades in shares
+    names = {k: names[k] for k in ("Holdings", "Against the Nifty 50", "Add or import")}
 key = "portfolio-tab" if have_trades else "portfolio-tab-funds"
 for tab, draw in zip(st.tabs(list(names), on_change="rerun", key=key), names.values(), strict=True):
     if tab.open:  # the others are not worked out until they are looked at

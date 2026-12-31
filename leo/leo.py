@@ -14,6 +14,7 @@ from engine import (
     config,
     database,
     events,
+    fund_returns,
     funds,
     leaks,
     market,
@@ -200,6 +201,8 @@ def my_return() -> dict:
     market.freshen(["NIFTY50", *portfolio.owned_symbols()])
     r = returns.against_nifty()
     if not r["stocks"]:
+        if funds.holdings():
+            return my_fund_return()
         return _answer("", [], empty="I need your buy dates for this. Import your trades on the Portfolio page.")
     inr = lambda amount: money(abs(amount), "INR", 0)  # noqa: E731
     made = lambda amount: f"{'made' if amount >= 0 else 'lost'} {inr(amount)}"  # noqa: E731
@@ -210,10 +213,47 @@ def my_return() -> dict:
     if r["yearly_pct"] is not None and r["nifty_yearly_pct"] is not None:
         facts.append(f"That is {r['yearly_pct']:+.1f}% a year for you and {r['nifty_yearly_pct']:+.1f}% a year for "
                      "the Nifty 50.")
+    if funds.holdings():
+        facts += _fund_facts()[0]
     if r["left_out"]:
         facts.append(f"Not counted, because something is missing: {', '.join(x['symbol'] for x in r['left_out'])}.")
     return _answer("How has my money done against the Nifty 50?",
                    [Evidence("portfolio", f, "Your trades and Nifty 50 closes") for f in facts])
+
+
+def _fund_facts() -> tuple[list[str], dict]:
+    market.freshen(["NIFTY50"])
+    funds.latest()
+    r = fund_returns.against_nifty()
+    if not r["funds"]:
+        return [], r
+    inr = lambda amount: money(abs(amount), "INR", 0)  # noqa: E731
+    made = lambda amount: f"{'made' if amount >= 0 else 'lost'} {inr(amount)}"  # noqa: E731
+    facts = [f"Your mutual funds {made(r['gain'])} since {r['since']}. The same money in the Nifty 50 on the same days "
+             f"would have {made(r['nifty_gain'])}."]
+    if r["yearly_pct"] is not None and r["nifty_yearly_pct"] is not None:
+        facts.append(f"That is {r['yearly_pct']:+.1f}% a year for your funds and {r['nifty_yearly_pct']:+.1f}% a year "
+                     "for the Nifty 50.")
+    return facts, r
+
+
+def my_fund_return() -> dict:
+    """How have my mutual funds done against the Nifty 50?"""
+    facts, r = _fund_facts()
+    if not facts:
+        return _answer("", [], empty="I need the dates and amounts of your instalments for this. Import a detailed "
+                                     "fund statement on the Money leaks page.")
+    best, worst = r["funds"][0], r["funds"][-1]
+    line = lambda f: (f"{f['name']} made {money(abs(f['ahead_by']), 'INR', 0)} "  # noqa: E731
+                      f"{'more' if f['ahead_by'] >= 0 else 'less'} than the Nifty 50.")
+    facts += [line(f) for f in ([best, worst] if len(r["funds"]) > 1 else [])]
+    if not r["with_dividends"]:
+        facts.append(fund_returns.PLAIN_INDEX)
+    if r["left_out"]:
+        facts.append(f"Not counted, because something is missing: {', '.join(x['name'] for x in r['left_out'])}.")
+    return _answer("How have my mutual funds done against the Nifty 50?",
+                   [Evidence("portfolio", f, "Your fund statement, AMFI prices and Nifty 50 closes", r["until"])
+                    for f in facts], length="three or four")
 
 
 def my_checkup() -> dict:
@@ -350,6 +390,8 @@ _RISK = re.compile(r"\b(?:risk\w*|diversif\w*|concentrat\w*|spread|crash\w*|bear
 _WORRY = re.compile(r"\b(?:worr\w*|need\w* (?:a look|my attention)|what matters|anything wrong|look at today)\b", re.I)
 _FLAGS = re.compile(r"\b(?:red flags?|warning signs?|pledge\w*|auditors?)\b", re.I)
 _LEAKS = re.compile(r"\b(?:leak\w*|mutual funds?|regular plans?|direct plans?|expense ratio|sips?)\b", re.I)
+_FUND_RETURN = re.compile(r"\b(?:nifty|index|market|returns?|xirr|cagr|beat\w*|outperform\w*|perform\w*|doing|done)\b",
+                          re.I)
 _REVIEW = re.compile(r"\b(?:last|past|previous) month\b|\bmonthly review\b", re.I)
 _TAX_DATES = re.compile(r"\b(?:sav\w+|harvest\w*|dates?|deadlines?|limit|advance|before march)\b",
                         re.I)
@@ -402,7 +444,7 @@ def ask(question: str, symbol: str | None = None) -> dict:
         found = next(iter([*stocks, *symbols]), None)
         used, result = ["data"], try_rule(question, found, next((c for c in markets if c in backtest.INDEX), "IN"))
     elif _LEAKS.search(question) and not stocks:
-        used, result = ["data"], money_leaks()
+        used, result = ["data"], my_fund_return() if _FUND_RETURN.search(question) else money_leaks()
     elif _FLAGS.search(question):
         used, result = ["news"], warning_signs(stocks or portfolio.owned_symbols())
     elif not stocks and _WORRY.search(question):

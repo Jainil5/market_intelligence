@@ -288,6 +288,33 @@ def statement() -> dict | None:
     return json.loads(found[0]["value"]) if found else None
 
 
+def start_price(h: dict, fund: dict | None) -> tuple[str, Decimal] | None:
+    """(first day of the statement, the fund's price then), for units bought before the statement begins."""
+    told = statement()
+    if not fund or not told or told["kind"] != "detailed" or not told["from"] or h["source"] == "hand" \
+            or all(e["date"] for e in h["entries"]):
+        return None
+    saved = lambda: database.rows(  # noqa: E731
+        "SELECT nav FROM fund_days WHERE code = ? AND day BETWEEN ? AND ? ORDER BY day DESC LIMIT 1",
+        (fund["code"], _back(told["from"], 7), told["from"]))
+    key = f"start:{told['from']}"
+    if not (found := saved()) and not config.is_demo() and time.monotonic() - _last_try.get(key, float("-inf")) > 600:
+        _last_try[key] = time.monotonic()
+        try:
+            for back in range(8):
+                day = date.fromisoformat(told["from"]) - timedelta(days=back)
+                if day.weekday() < 5 and len(navs := amfi.on(day)) >= FULL_LIST:
+                    codes = [f["code"] for h in holdings() if (f := find(h["isin"], h["code"])) and f["code"] in navs]
+                    with database.connect() as db:
+                        db.executemany("INSERT OR REPLACE INTO fund_days VALUES (?,?,?)",
+                                       [(c, day.isoformat(), str(navs[c])) for c in set(codes)])
+                    break
+        except SourceError as e:
+            log.warning("Fund prices at the start of the statement could not be read: %s", e)
+        found = saved()
+    return (told["from"], Decimal(found[0]["nav"])) if found else None
+
+
 def add(code: str, units, bought: str = "", paid=None) -> None:
     """One fund by hand. Without a buy date its past cost is not known, and without `paid` its profit is not."""
     fund = find(code=code)
