@@ -8,7 +8,7 @@ import streamlit as st
 from app import ui
 from brokers import zerodha
 from connector.setup import server
-from engine import backup, config, database, download, jobs, jumps, notify, setup_check
+from engine import autostart, backup, config, database, download, jobs, jumps, notify, setup_check
 from leo import client
 
 ui.page("Data")
@@ -60,6 +60,11 @@ if running.open:
                                           "show the same numbers.")
         alive(api, "API", "mi api", "For your own programs. Its pages are at http://127.0.0.1:8000/docs")
         alive(recent, "Daily worker", "mi worker", "Downloads prices and news, makes forecasts and checks alerts.")
+        if not config.is_demo():
+            state, words = autostart.status()
+            st.markdown(f"{':material/check_circle:' if state == 'on' else ':material/radio_button_unchecked:'} "
+                        f"**Automatic start**  \n:gray[{ui.text(words)}"
+                        + ("]" if state == "on" else " Run `mi autostart on` in a terminal to turn it on.]"))
         ai = client.status()
         st.markdown(f"{':material/check_circle:' if ai['ready'] else ':material/cancel:'} **Local AI** "
                     f"{'is ready' if ai['ready'] else 'is off'}  \n:gray[{ui.text(ai['hint'] or ai['model'])}]")

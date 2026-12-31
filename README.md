@@ -43,6 +43,19 @@ mi worker              # downloads and forecasts for you every day, and checks a
 mi pipeline            # Spark: check old forecasts, retrain if needed, make new ones
 ```
 
+### Start by itself
+
+Alerts, results messages and briefs need the worker. It can start whenever you sign in to your computer, with no window
+to keep open:
+
+```bash
+mi autostart on        # off removes it again, and status says how it is
+```
+
+It works on Mac, Windows and Linux with a desktop, and needs no administrator. If the worker stops, it starts again after
+a minute. `mi start` then only opens the app and the API. Nothing can arrive while the computer is off or asleep; the
+worker catches up when it is back. After you move the project or change its Python, run `mi autostart on` again.
+
 `mi --demo` works in front of every command. Demo and real data are kept in separate folders under `data/`.
 
 **Windows:** Spark cannot easily save files on plain Windows. Run `mi pipeline` inside WSL. The rest works normally.

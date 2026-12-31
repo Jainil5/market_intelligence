@@ -22,7 +22,7 @@ import httpx
 import keyring
 from keyring.errors import KeyringError
 
-from engine import backup, config, database, market, notify
+from engine import autostart, backup, config, database, market, notify
 from engine.evidence import Evidence
 from sources import (
     amfi,
@@ -140,7 +140,7 @@ def _worker() -> list[Check]:
     else:
         when = "It has never run." if ago is None else f"It last ran at {seen[0]['value'][:16].replace('T', ' ')} UTC."
         found = [Check(group, "Daily worker", FIX, f"{when} Without it there are no alerts, results or briefs.",
-                       "Run: mi start. Leave it open, and keep the computer awake.")]
+                       "Run: mi autostart on. Or run mi start and leave it open.")]
     for job in database.rows("""SELECT job, status, detail, started_at FROM job_runs WHERE id IN
                                 (SELECT MAX(id) FROM job_runs WHERE status != 'running' GROUP BY job)"""):
         if job["status"] == "failed":
@@ -150,6 +150,16 @@ def _worker() -> list[Check]:
                                "Run: mi pipeline" if job["job"] == "pipeline" else
                                "Run: mi backup" if job["job"] == "backup" else "Run: mi download"))
     return found
+
+
+def _autostart() -> list[Check]:
+    group, name = "What is running", "Automatic start"
+    if config.is_demo():
+        return []
+    state, words = autostart.status()
+    if state == "off":
+        return [Check(group, name, OFF, words, "To start it whenever you sign in, run: mi autostart on")]
+    return [Check(group, name, OK if state == "on" else FIX, words, "" if state == "on" else "Run: mi autostart on")]
 
 
 def _api() -> list[Check]:
@@ -368,7 +378,8 @@ def _safe(name: str, work: Callable[[], list[Check]]) -> list[Check]:
 
 def run() -> Iterator[Check]:
     """Every check, in the same order each time. The local AI comes last, because it can take minutes."""
-    parts = [("Computer", _computer), ("Prices", _prices), ("Backups", _backups), ("Worker", _worker), ("API", _api),
+    parts = [("Computer", _computer), ("Prices", _prices), ("Backups", _backups), ("Worker", _worker),
+             ("Automatic start", _autostart), ("API", _api),
              ("Pop-ups", _popup), ("Telegram", _telegram), ("Accounts", _accounts), ("Java", _java)]
     if not config.is_demo():  # demo mode never touches the network
         parts += [(name, lambda s=(name, use, ask): _source(*s)) for name, use, ask in sources()]

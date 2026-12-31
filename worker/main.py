@@ -26,6 +26,7 @@ from engine import (
     download,
     events,
     funds,
+    lock,
     market,
     notify,
     portfolio,
@@ -152,6 +153,9 @@ def brief_job(now: datetime | None = None) -> None:
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
     logging.getLogger("apscheduler").setLevel(logging.WARNING)
+    if (mine := lock.take(config.data_dir() / "worker.lock")) is None:  # two would send every message twice
+        log.info("The worker is already running, so this one is not needed.")
+        return
     scheduler = BlockingScheduler(
         timezone="Asia/Kolkata", job_defaults={"coalesce": True, "max_instances": 1, "misfire_grace_time": 6 * 3600})
     scheduler.add_job(news_job, "interval", minutes=30)
@@ -168,6 +172,8 @@ def main() -> None:
         scheduler.start()
     except (KeyboardInterrupt, SystemExit):
         pass
+    finally:
+        mine.close()
 
 
 if __name__ == "__main__":

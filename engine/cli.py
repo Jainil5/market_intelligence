@@ -14,7 +14,7 @@ import textwrap
 from datetime import date
 from pathlib import Path
 
-from engine import config, database
+from engine import autostart, config, database
 
 
 def main() -> None:
@@ -41,6 +41,8 @@ def main() -> None:
     commands.add_parser("backup", help="save your trades, alerts and choices to a file")
     restore = commands.add_parser("restore", help="bring them back from a backup file")
     restore.add_argument("file")
+    auto = commands.add_parser("autostart", help="start the worker by itself when you sign in to this computer")
+    auto.add_argument("switch", choices=["on", "off", "status"])
     commands.add_parser("check", help="try every part of the setup and say what to fix")
     commands.add_parser("connect", help="show how to connect Claude to this system")
     args = parser.parse_args()
@@ -90,6 +92,8 @@ def main() -> None:
             print("  Problem:", line)
     elif args.command == "restore":
         _restore(args.file)
+    elif args.command == "autostart":
+        _autostart(args.switch)
     elif args.command == "check":
         sys.exit(_check())
     elif args.command == "connect":
@@ -109,7 +113,10 @@ def _start() -> int:
     """The app in front, the API and worker behind it. They stop when the app stops."""
     behind = {"api": [sys.executable, "-m", "uvicorn", "api.main:app", "--host", "127.0.0.1", "--port", "8000"]}
     if not config.is_demo():  # made-up prices need no downloads
-        behind["worker"] = [sys.executable, "-m", "worker.main"]
+        if autostart.worker_runs():
+            print("The worker already runs by itself, so it is not started again.")
+        else:
+            behind["worker"] = [sys.executable, "-m", "worker.main"]
     with socket.socket() as test:
         if test.connect_ex(("127.0.0.1", 8000)) == 0:
             print("Something already uses port 8000, so the API is not started again.")
@@ -228,6 +235,23 @@ def _zerodha(switch: str) -> None:
         print("Saved. Now run mi app, open Portfolio and choose Load from Zerodha.")
     except zerodha.ZerodhaError as e:
         sys.exit(str(e))
+
+
+def _autostart(switch: str) -> None:
+    try:
+        if switch == "status":
+            print(autostart.status()[1])
+        elif switch == "off":
+            print("Automatic start is off, and its worker has stopped." if autostart.off() else "It was not on.")
+        else:
+            print("Starting the worker. This can take a minute.")
+            note = autostart.on()
+            print("Done. The worker runs now, and starts whenever you sign in. Alerts and results arrive while this "
+                  f"computer is on and awake.\nIts log: {autostart.log()}\nTo undo all of this: mi autostart off")
+            if note:
+                print(note)
+    except (autostart.AutostartError, OSError) as e:
+        sys.exit(f"{e}.")
 
 
 def _check() -> int:
