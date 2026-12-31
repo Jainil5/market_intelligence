@@ -1,7 +1,7 @@
 import pandas as pd
 import streamlit as st
 
-from app import ui
+from app import research_view, ui
 from engine import config, database, events, forecasts, indicators, jumps, market, portfolio, screener
 from engine.text import money
 from leo import leo
@@ -117,6 +117,13 @@ def company() -> None:
                 st.write("Not available.")
 
 
+def research() -> None:
+    if info["market"] == "CRYPTO" or info["sector"] == "Index":
+        st.write("There is no company behind this, so there is nothing to research here.")
+        return
+    research_view.draw(symbol)
+
+
 def dividends() -> None:
     if info["market"] == "CRYPTO":
         st.write("Coins do not pay dividends.")
@@ -163,8 +170,8 @@ def stories() -> None:
         st.write("No saved news mentions this.")
 
 
-names = {"Chart": chart, "Why it moved": explain, "Company": company, "Dividends": dividends, "News": stories,
-         "Forecast": forecast}
+names = {"Chart": chart, "Why it moved": explain, "Company": company, "Research": research, "Dividends": dividends,
+         "News": stories, "Forecast": forecast}
 for tab, draw in zip(st.tabs(list(names), on_change="rerun", key="stock-tab"), names.values(), strict=True):
     if tab.open:  # the others are not worked out until they are looked at
         with tab:

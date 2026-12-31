@@ -38,6 +38,7 @@ from engine import (
     portfolio,
     redflags,
     report,
+    research,
     returns,
     screener,
     tax,
@@ -112,6 +113,10 @@ def job(run_id: int):
 
 
 # --- Markets ---
+
+class Reason(BaseModel):
+    text: str = Field(max_length=2000)
+
 
 class NewInstrument(BaseModel):
     symbol: str = Field(min_length=1, max_length=30)
@@ -210,6 +215,18 @@ def test_a_rule_everywhere(code: Literal["IN", "US"], body: RuleTest):
 def get_dividends(symbol: str):
     market.actions_since({database.instrument(symbol)["symbol"]: market.days_ago(market.HISTORY_DAYS)})
     return {"symbol": symbol.upper(), "dividends": market.dividends(symbol)}
+
+
+@app.get("/research/{symbol}", tags=["markets"])
+def company_research(symbol: str):
+    """The facts for and against a company, similar companies, what the price takes for granted, and its risks."""
+    return market.plain(research.build(symbol))
+
+
+@app.put("/research/{symbol}/reason", status_code=204, tags=["markets"])
+def save_reason(symbol: str, body: Reason):
+    """Why you own or watch it, in your own words. An empty text removes it."""
+    research.save_reason(symbol, body.text)
 
 
 @app.get("/fundamentals/{symbol}", tags=["markets"])

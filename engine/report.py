@@ -1,5 +1,6 @@
 """A backtest as a report to keep or print: one web page without any outside files, or an Excel file."""
 
+import re
 from datetime import date
 from decimal import Decimal
 from html import escape
@@ -83,6 +84,57 @@ def _table(heads: list[str], rows: list[list], text: int = 1) -> str:
     return f"<table><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table>"
 
 
+def _page(title: str, parts: list[str]) -> str:
+    return f"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>{escape(title)}</title><style>
+body{{font:16px/1.5 system-ui,sans-serif;color:#121a33;background:#fff;max-width:900px;margin:32px auto;padding:0 20px}}
+h1{{font-size:30px;margin:0}} h2{{font-size:20px;margin:32px 0 8px}} h3{{font-size:16px;margin:20px 0 6px}}
+.lead{{font-size:19px}} svg{{width:100%;height:auto;font-size:12px;fill:#55607c}} .key span{{margin-right:20px}}
+.key i{{display:inline-block;width:18px;border-top:3px solid;margin-right:7px;vertical-align:middle}}
+table{{border-collapse:collapse;width:100%;font-size:14px;font-variant-numeric:tabular-nums}}
+th,td{{text-align:left;padding:6px 10px 6px 0;border-bottom:1px solid #dfe3ee;vertical-align:top}}
+.n{{text-align:right;white-space:nowrap}} tr{{break-inside:avoid}} h2,h3{{break-after:avoid}}
+@media(max-width:600px){{table{{display:block;overflow-x:auto}}}}</style></head><body>{"".join(parts)}</body></html>"""
+
+
+def research_html(r: dict, debate: list[dict]) -> str:
+    """The Research tab as one page. `debate` is what the two sides said, if they were asked."""
+    say = lambda words: escape(re.sub(r"\d{4}-\d\d-\d\d", lambda m: _day(m.group()), words))  # noqa: E731
+    pct = lambda v: "–" if v is None else f"{v:+.1f}%"  # noqa: E731
+    num = lambda v, unit="": "–" if v is None else f"{v:,.1f}{unit}"  # noqa: E731
+    parts = [f"<h1>{escape(r['name'])}: both sides</h1>", f"<p>{escape(r['market'])}, {escape(r['sector'])}. "
+             f"{_day(r['day'])}.</p>"]
+    for title, side in (("For it", "for"), ("Against it", "against")):
+        items = "".join("<li>{}<br><small>{}{}</small></li>".format(
+            say(p["text"]), f'<a href="{escape(p["url"])}">{escape(p["source"])}</a>' if p["url"] else
+            escape(p["source"]), f", {_day(p['time'])}" if p["time"] else "") for p in r[side])
+        parts.append(f"<h2>{title}</h2>" + (f"<ul>{items}</ul>" if items else "<p>Our rules found nothing.</p>"))
+    if debate:
+        parts.append("<h2>The debate</h2><p>Written by the AI on this computer from the facts it was given.</p>"
+                     + "".join(f"<h3>{escape(t['who'])}</h3><p>{say(t['text'])}</p>" for t in debate))
+    if p := r["peers"]:
+        row = lambda name, c: [name, num(c["pe_ratio"]), num(c["price_to_book"]), num(c["profit_margin_pct"], "%"),  # noqa: E731
+                               num(c["return_on_equity_pct"], "%"), pct(c["revenue_growth_pct"])]
+        parts += ["<h2>Next to similar companies</h2>", _table(
+            ["Name", "PE", "Price to book", "Profit margin", "Return on equity", "Revenue growth"],
+            [row(r["name"], p["me"]), row("Typical of the others", p["typical"]),
+             *(row(c["name"], c) for c in p["others"])])]
+    if (a := r["price_assumes"])["growth_pct"] is not None:
+        parts.append(f"<h2>What the price takes for granted</h2><p>For an owner who wants {a['wanted_pct']:.0f}% a "
+                     f"year, cash flow must grow {a['growth_pct']:.0f}% a year for {a['years']} years. This is not a "
+                     "value for the share.</p>")
+    if k := r["risk"]:
+        parts.append(f"<h2>Its price over the past year</h2><p>The deepest fall was {k['fall_pct']:.0f}%, from "
+                     f"{_day(k['fall_from'])} to {_day(k['fall_to'])}. On 1 day in 20 it lost {-k['bad_day_pct']:.1f}% "
+                     "or more.</p>")
+    if r["reason"]:
+        parts.append(f"<h2>Your own reason</h2><p>{escape(r['reason'])}</p>")
+    left = [f"Not covered: {'; '.join(r['missing'])}."] if r["missing"] else []
+    parts += ["<h2>How this was worked out</h2><ul>" + "".join(f"<li>{say(n)}</li>" for n in [*r["notes"], *left])
+              + "</ul>", "<p>Made by Market Intelligence. Both sides, for you to weigh. It is not advice.</p>"]
+    return _page(f"{r['name']}: both sides", parts)
+
+
 def html(found: dict) -> str:
     r, w = found["test"], found["wide"]
     names, results = _names(r), r["results"]
@@ -132,16 +184,7 @@ def html(found: dict) -> str:
         if trades else "<p>The rule never bought.</p>",
         "<h2>How this was worked out</h2>", "<ul>" + "".join(f"<li>{escape(n)}</li>" for n in [*r["notes"], WARNING])
         + "</ul>", f"<p>Made on {_day(str(date.today()))} by Market Intelligence.</p>"]
-    return f"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>Backtest: {escape(r['name'])}</title><style>
-body{{font:16px/1.5 system-ui,sans-serif;color:#121a33;background:#fff;max-width:900px;margin:32px auto;padding:0 20px}}
-h1{{font-size:30px;margin:0}} h2{{font-size:20px;margin:32px 0 8px}} h3{{font-size:16px;margin:20px 0 6px}}
-.lead{{font-size:19px}} svg{{width:100%;height:auto;font-size:12px;fill:#55607c}} .key span{{margin-right:20px}}
-.key i{{display:inline-block;width:18px;border-top:3px solid;margin-right:7px;vertical-align:middle}}
-table{{border-collapse:collapse;width:100%;font-size:14px;font-variant-numeric:tabular-nums}}
-th,td{{text-align:left;padding:6px 10px 6px 0;border-bottom:1px solid #dfe3ee;vertical-align:top}}
-.n{{text-align:right;white-space:nowrap}} tr{{break-inside:avoid}} h2,h3{{break-after:avoid}}
-@media(max-width:600px){{table{{display:block;overflow-x:auto}}}}</style></head><body>{"".join(parts)}</body></html>"""
+    return _page(f"Backtest: {r['name']}", parts)
 
 
 def excel(found: dict) -> bytes:

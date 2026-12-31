@@ -20,6 +20,9 @@ FIELDS = {
     "annualOrdinarySharesNumber": "shares", "quarterlyOrdinarySharesNumber": "shares",
     "annualOperatingRevenue": "revenue", "annualNetIncome": "net_income",
     "annualTotalDebt": "total_debt", "annualStockholdersEquity": "equity", "annualFreeCashFlow": "free_cash_flow",
+    "annualOperatingCashFlow": "operating_cash_flow", "annualEBIT": "operating_profit",
+    "annualInterestExpense": "interest", "annualCashAndCashEquivalents": "cash",
+    "quarterlyOperatingRevenue": "quarter_revenue", "quarterlyNetIncome": "quarter_profit",
 }
 
 
@@ -104,7 +107,7 @@ def _share_change(splits: list[tuple[str, float]], counted: str, today: str) -> 
 
 
 def fundamentals(symbol: str, currency: str) -> list[tuple[str, str, float]]:
-    """(field, period end, value) facts from yearly reports.
+    """(field, period end, value) facts from yearly reports, and revenue and profit by quarter.
 
     Some Indian companies, such as Infosys, are reported in dollars. Those amounts are left out rather than
     shown with the wrong sign. Only the newest number of shares is kept.

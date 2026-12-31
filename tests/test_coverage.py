@@ -99,7 +99,14 @@ def test_it_stops_when_the_source_keeps_failing(fetched, monkeypatch):
     assert "stopped early" in problems[-1] and len(fetched) <= download.GIVE_UP_AFTER + 2 * download.WORKERS
 
 
-def test_stopping_by_hand_drops_the_rest(fetched):
+def test_stopping_by_hand_drops_the_rest(monkeypatch):
+    fetched = []
+
+    def slow(symbol):
+        fetched.append(symbol)
+        time.sleep(0.02)  # a real answer takes longer still
+    monkeypatch.setattr(market, "refresh", slow)
+
     def stop(*_):
         raise KeyboardInterrupt
     with pytest.raises(KeyboardInterrupt):

@@ -76,6 +76,11 @@ CREATE TABLE IF NOT EXISTS fund_holdings (
 CREATE TABLE IF NOT EXISTS fund_entries (  -- no date means bought before the statement began
   id INTEGER PRIMARY KEY AUTOINCREMENT, holding INTEGER NOT NULL REFERENCES fund_holdings(id), date TEXT NOT NULL,
   kind TEXT NOT NULL, units TEXT NOT NULL, amount TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS reasons (  -- why the user owns or watches something, in their words
+  symbol TEXT PRIMARY KEY REFERENCES instruments(symbol), text TEXT NOT NULL, at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS research_seen (  -- the points on the Research tab, to show what is new the next time
+  symbol TEXT NOT NULL REFERENCES instruments(symbol), day TEXT NOT NULL, points TEXT NOT NULL,
+  PRIMARY KEY (symbol, day));
 CREATE TABLE IF NOT EXISTS explanations (
   id INTEGER PRIMARY KEY, symbol TEXT NOT NULL, date TEXT NOT NULL, text TEXT NOT NULL,
   strength TEXT NOT NULL, evidence TEXT NOT NULL, created_at TEXT NOT NULL);

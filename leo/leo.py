@@ -24,6 +24,7 @@ from engine import (
     tax,
     taxwatch,
 )
+from engine import research as company_research
 from engine.evidence import Evidence, as_dicts, number
 from engine.text import money, moved
 from leo import checks, client, detective, monthly, mywhy, prompts, worry
@@ -372,7 +373,21 @@ def unusual_moves(codes: list[str]) -> dict:
                    empty="No stock moved in an unusual way in the newest session.")
 
 
+def both_sides(symbol: str) -> dict:
+    """The strongest facts for and against a company."""
+    found = company_research.build(symbol)
+    facts = [Evidence("fundamental", f"{word} it: {p['text']}", p["source"], p["time"], p["url"], found["symbol"])
+             for word, side in (("For", company_research.FOR), ("Against", company_research.AGAINST))
+             for p in found[side][:5]]
+    return _answer(f"What speaks for {found['name']} and what speaks against it? Give both sides and no verdict.",
+                   facts, length="four or five", empty="I have no company numbers to build either side from. "
+                                                "Download prices and company numbers on the Data page.")
+
+
 # --- Chat ---
+
+_SIDES = re.compile(r"\b(?:for and against|pros and cons|bull\w*|bear\w*|strengths?|weakness\w*|both sides|research|"
+                    r"good company|should i (?:buy|sell|keep|hold)|worth (?:buying|it)|risks?)\b", re.I)
 
 _UNUSUAL = re.compile(r"\b(?:unusual\w*|strange\w*|detective|abnormal\w*)\b", re.I)
 # Needs a word for an event and a word for the future, or "coming up" on its own.
@@ -456,6 +471,9 @@ def ask(question: str, symbol: str | None = None) -> dict:
         used, evidence = ["data", "news"], []
         if len(stocks) == 1 and _WHY.search(question) and not _FORECAST.search(question):
             result = why_moved(stocks[0])
+        elif len(stocks) == 1 and _SIDES.search(question) and not _FORECAST.search(question) \
+                and database.instrument(stocks[0])["market"] != "CRYPTO":
+            used, result = ["data", "news", "research"], both_sides(stocks[0])
         else:
             for s in stocks[:3]:
                 evidence += data.price(s) + news.recent([s], limit=3)

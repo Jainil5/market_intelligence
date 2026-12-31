@@ -11,7 +11,7 @@ from sources.base import SourceError
 Progress = Callable[[str, int, int], None]  # what is being fetched, how many are done, how many in total
 WORKERS = 3  # requests still start 0.3 seconds apart, however many wait for an answer
 GIVE_UP_AFTER = 10
-FACTS_VERSION = "2"
+FACTS_VERSION = "3"
 FACTS_KEEP = timedelta(days=30)  # yearly reports change once a year
 
 

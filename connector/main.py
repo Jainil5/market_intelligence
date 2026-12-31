@@ -27,6 +27,7 @@ from engine import (
     market,
     portfolio,
     redflags,
+    research,
     returns,
     screener,
     taxwatch,
@@ -92,6 +93,17 @@ def get_unusual_moves(market_code: Literal["IN", "US"] = "IN", days: Annotated[i
     return {**found, "count": len(found["cases"]),  # which of them the user owns stays private
             "cases": [{k: v for k, v in c.items() if k != "mine"}
                       for c in sorted(found["cases"], key=lambda c: (c["date"], c["times_usual"]), reverse=True)[:60]]}
+
+
+@tool
+def get_company_research(symbol: Symbol):
+    """Both sides of one company: facts for it and against it with their sources, its newest results, similar companies,
+    the growth today's price takes for granted, and its risks. For a debate, argue the case for it, then the case
+    against it, let each answer the other, and end with what is still open. Use only these facts. Do not say who wins,
+    what to buy or sell, or what the share is worth."""
+    found = research.build(symbol)
+    mine = ("reason", "since_bought", "since_last")  # the user's own words and trades stay private
+    return market.plain({k: v for k, v in found.items() if k not in mine})
 
 
 @tool
@@ -254,8 +266,9 @@ def get_monthly_review(month: Annotated[str | None, Field(
     return market.plain({**found, "summary": monthly.verdict(found)})
 
 
-TOOLS = [search_instruments, get_quote, get_price_history, get_calendar, research_stock, why_did_it_move, backtest_rule,
-         get_unusual_moves, get_red_flags, get_market, scan_market, get_news, get_forecast, get_data_status]
+TOOLS = [search_instruments, get_quote, get_price_history, get_calendar, research_stock, get_company_research,
+         why_did_it_move, backtest_rule, get_unusual_moves, get_red_flags, get_market, scan_market, get_news,
+         get_forecast, get_data_status]
 
 
 @tool

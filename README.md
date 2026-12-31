@@ -49,7 +49,7 @@ mi pipeline            # Spark: check old forecasts, retrain if needed, make new
 | What matters | The few things to look at today, why your money moved, red flags in company notices, tax dates, a monthly review |
 | Money leaks | What your mutual funds cost without being noticed, in rupees |
 | Portfolio | Shares, crypto and mutual funds in one total, a check-up of how your money is spread, return against the Nifty 50, dividends, capital gains for tax, trades, adding and importing |
-| Stock | Chart, why it moved, company numbers, dividends, news, forecast |
+| Stock | Chart, why it moved, company numbers, research (both sides of a company), dividends, news, forecast |
 | Compare | Up to five stocks, indices or coins on one chart, and whether they move together |
 | Screener | Stocks that match your filters |
 | News | Headlines and filings, filtered by what you own, what you watch or market |
@@ -119,6 +119,7 @@ itself, so nothing needs to be left running. It then has these tools, all read-o
 | `search_instruments` | Symbols by name |
 | `backtest_rule` | How a simple rule would have done on past prices |
 | `get_unusual_moves` | Stocks that moved far more than usual, and the filings and news around that time |
+| `get_company_research` | Facts for and against a company, similar companies, what the price assumes, risks |
 | `get_red_flags` | Warning signs in the titles of company notices |
 | `get_calendar` | Results, dividends, bonuses and splits that are coming up |
 | `get_quote`, `get_price_history` | Latest price; daily, weekly or monthly candles with indicators |
@@ -167,6 +168,25 @@ the hour. Moves from before you first ran the app can only be checked for the pa
 
 A serious warning about something you own is sent at once. Turn on **One message a day** to get the rest in one evening
 message, and none when there is nothing to say.
+
+### Both sides of a company
+
+The Research tab on the Stock page puts the facts on two sides, for the company and against it. Fixed rules in
+`engine/research.py` do the sorting. The tab also has:
+
+- the newest quarter and year next to the same time a year before
+- the company next to others of its sector and size
+- how fast its cash must grow for today's price to make sense, with numbers you can change
+- how far and how suddenly the price has fallen
+- your own reason for owning it, and what the reports have said since you bought
+- what is new since the last day you looked
+
+With the AI on your computer turned on, two sides can argue about it. One speaks for the company, one against, and each
+answers the other. They can only use the facts on the page, and every turn is checked before you see it. There is no
+winner, because this app does not say what to buy or sell.
+
+The way of working, with analysts who gather facts and two sides who argue, comes from
+[TradingAgents](https://github.com/TauricResearch/TradingAgents) by Tauric Research. The code here is our own.
 
 ### Money leaks
 
