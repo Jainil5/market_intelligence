@@ -58,7 +58,7 @@ def test_over_a_real_connection(tmp_path):
              ("get_market", {"market_code": "IN"}), ("backtest_rule", {"symbol": "TCS", "rule": "dip"}),
              ("scan_market", {"market_code": "US", "sector": "technology"}),
              ("get_news", {"symbol": "TCS"}), ("get_forecast", {"symbol": "BTC"}), ("get_data_status", {}),
-             ("get_portfolio", {}), ("get_portfolio_checkup", {}),
+             ("get_portfolio", {}), ("get_portfolio_checkup", {}), ("get_portfolio_research", {}),
              ("get_what_matters", {}), ("get_tax_dates", {}), ("get_monthly_review", {}), ("get_red_flags", {}),
              ("get_money_leaks", {})]
 

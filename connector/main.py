@@ -22,6 +22,7 @@ from engine import (
     events,
     forecasts,
     fund_returns,
+    holdings_research,
     indicators,
     leaks,
     market,
@@ -265,6 +266,14 @@ def get_portfolio_checkup():
 
 
 @tool
+def get_portfolio_research():
+    """Every company the user owns: the strongest facts for and against it, what changed since they last looked, the
+    user's own reason for owning it, the next results date, and problems that several of them share. Keep to its notes.
+    Do not say what to buy or sell."""
+    return market.plain(holdings_research.build())
+
+
+@tool
 def get_what_matters():
     """The few things in the user's portfolio that need a look today, what was put aside, and why their money moved in
     the latest session: the market, the sectors, or the stocks themselves. Do not say what to buy or sell."""
@@ -299,7 +308,8 @@ def get_money_leaks():
     return market.plain(found) if found else {"note": "No mutual funds have been added on the Money leaks page yet."}
 
 
-PRIVATE = [get_portfolio, get_portfolio_checkup, get_what_matters, get_tax_dates, get_monthly_review, get_money_leaks]
+PRIVATE = [get_portfolio, get_portfolio_checkup, get_portfolio_research, get_what_matters, get_tax_dates,
+           get_monthly_review, get_money_leaks]
 
 
 def shares_portfolio() -> bool:

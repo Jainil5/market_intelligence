@@ -53,6 +53,7 @@ mi pipeline            # Spark: check old forecasts, retrain if needed, make new
 |---|---|
 | Today | Your profit against the Nifty 50, markets, biggest moves, watchlist, news about what you own |
 | What matters | The few things to look at today, why your money moved, red flags in company notices, tax dates, a monthly review |
+| My companies | Every company you own in one list: what changed, your own reasons, and problems they share |
 | Money leaks | What your mutual funds cost without being noticed, in rupees |
 | Portfolio | Shares, crypto and mutual funds in one total, a check-up of how your money is spread, return against the Nifty 50, dividends, capital gains for tax, trades, adding and importing |
 | Stock | Chart, why it moved, company numbers, research (both sides of a company), dividends, news, forecast |
@@ -137,7 +138,7 @@ itself, so nothing needs to be left running. It then has these tools, all read-o
 | `get_market`, `scan_market` | A whole market: summary, or the stock screener |
 | `get_news`, `get_forecast` | Headlines and filings; model estimates with their track record |
 | `get_data_status` | What is saved and how fresh it is |
-| `get_portfolio`, `get_portfolio_checkup`, `get_what_matters`, `get_tax_dates`, `get_monthly_review`, `get_money_leaks` | Your holdings, how they are spread, what needs a look, tax dates, the monthly review and what your mutual funds cost. **Off** unless you set `MI_MCP_PORTFOLIO` to `1` |
+| `get_portfolio`, `get_portfolio_checkup`, `get_portfolio_research`, `get_what_matters`, `get_tax_dates`, `get_monthly_review`, `get_money_leaks` | Your holdings, how they are spread, what changed at the companies you own and your own reasons, what needs a look, tax dates, the monthly review and what your mutual funds cost. **Off** unless you set `MI_MCP_PORTFOLIO` to `1` |
 
 What Claude reads is sent to Anthropic. That is why the portfolio is off by default. The connector works with Claude
 on this computer (Claude Desktop and Claude Code), not with claude.ai in a browser.
@@ -197,6 +198,16 @@ winner, because this app does not say what to buy or sell.
 
 The way of working, with analysts who gather facts and two sides who argue, comes from
 [TradingAgents](https://github.com/TauricResearch/TradingAgents) by Tauric Research. The code here is our own.
+
+### My companies
+
+The same facts as on each stock's Research tab, for everything you own at once.
+
+- **What changed** compares each company with the last day you looked, here or on its Research tab. The first visit only
+  saves the starting point.
+- **What they share** lists a problem only if two or more of your companies have it, and how much of your money they are.
+- **Your reasons** puts what you wrote next to the weightiest fact on each side. It is saved on your computer.
+- Crypto and mutual funds have no company behind them, so they are left out.
 
 ### Results day
 

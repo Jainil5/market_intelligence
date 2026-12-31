@@ -29,6 +29,7 @@ st.navigation({
         st.Page("screens/ask_leo.py", title="Ask Leo", icon=":material/forum:", url_path="leo"),
     ],
     "Research": [
+        st.Page("screens/companies_page.py", title="My companies", icon=":material/domain:", url_path="companies"),
         st.Page("screens/leaks_page.py", title="Money leaks", icon=":material/water_drop:", url_path="leaks"),
         st.Page("screens/screener_page.py", title="Screener", icon=":material/filter_alt:", url_path="screener"),
         st.Page("screens/compare_page.py", title="Compare", icon=":material/ssid_chart:", url_path="compare"),

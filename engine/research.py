@@ -371,41 +371,44 @@ def _since_bought(symbol: str, facts: dict) -> dict | None:
     return {"bought": bought, "average_price": held["average_price"], "changes": changes}
 
 
-def _compare_with_last(symbol: str, points: list[Point], today: str) -> dict | None:
-    """What is new and what is gone since the last day the user looked. Keeps today's list for the next time."""
+def compare_with_last(symbol: str, points: list[Point], today: str, keep: bool = True) -> dict | None:
+    """What is new and what is gone since the last day the user looked. `keep` saves today's list for the next time."""
     now = {p.key: {"side": p.side, "text": p.text} for p in points}
     with database.connect() as db:
         last = db.execute("SELECT day, points FROM research_seen WHERE symbol = ? AND day < ? "
                           "ORDER BY day DESC LIMIT 1", (symbol, today)).fetchone()
-        db.execute("INSERT OR REPLACE INTO research_seen VALUES (?,?,?)", (symbol, today, json.dumps(now)))
-        # Only the last look before today is ever needed.
-        db.execute("DELETE FROM research_seen WHERE symbol = ? AND day < ?", (symbol, last["day"] if last else today))
+        if keep:
+            db.execute("INSERT OR REPLACE INTO research_seen VALUES (?,?,?)", (symbol, today, json.dumps(now)))
+            # Only the last look before today is ever needed.
+            db.execute("DELETE FROM research_seen WHERE symbol = ? AND day < ?",
+                       (symbol, last["day"] if last else today))
     if not last:
         return None
     before = json.loads(last["points"])
+    now, before = ({k: {"key": k, **v} for k, v in points.items()} for points in (now, before))
     turned = lambda key: key in before and key in now and before[key]["side"] != now[key]["side"]  # noqa: E731
     return {"day": last["day"], "new": [v for k, v in now.items() if k not in before or turned(k)],
-            "gone": [v for k, v in before.items() if k not in now or turned(k)]}
+            # A notice leaves the list because it is old, not because it stopped being true.
+            "gone": [v for k, v in before.items() if turned(k) or k not in now and not k.startswith("flag:")]}
 
 
-def build(symbol: str, today: date | None = None, remember: bool = False) -> dict:
-    """Everything on the Research tab. `remember` keeps today's points, to show what is new next time."""
-    info = database.instrument(symbol)
-    if info["market"] == "CRYPTO" or info["sector"] == "Index":
-        raise ValueError(f"{info['name']} is not a company, so there is no company research for it")
-    symbol, today = info["symbol"], today or datetime.now(UTC).date()
-    market.fundamentals(symbol)  # fetches them if they are a day old
+def is_company(info: dict) -> bool:
+    return info["market"] != "CRYPTO" and info["sector"] != "Index"
+
+
+def weigh(info: dict, today: date, table: list[dict]) -> tuple[dict, list[Point], dict, set[str]]:
+    """(what was worked out, every point with the weightiest first, the numbers used, the quarters worked out), from
+    saved data only. `table` is the screener's, for the market of this company."""
+    symbol = info["symbol"]
     known, worked_out, _ = facts(symbol)
-    table = screener.table(info["market"])
     me = next((r for r in table if r["symbol"] == symbol), None)
     report = me and me["report"]
     if not report:  # too old to say anything about the company now
         known = {}
     found = {"symbol": symbol, "name": info["name"], "currency": info["currency"], "sector": info["sector"],
              "day": today.isoformat(), "report": report, "results": results(known), "peers": peers(symbol, table),
-             "risk": risk(symbol, info["market"]),
-             "outside": outside.about(symbol), "one_time": one_time(info, known),
-             "price_assumes": price_assumes(info, known, me and me["market_cap"])}
+             "risk": risk(symbol, info["market"]), "one_time": one_time(info, known),
+             "market_cap": me and me["market_cap"]}
     points = [*_flag_points(symbol, today), *company_points(info, known, found), *_peer_points(found["peers"]),
               *_price_points(symbol, found["risk"])]
     if me and (me["dividend_yield_pct"] or 0) >= 3:
@@ -416,6 +419,18 @@ def build(symbol: str, today: date | None = None, remember: bool = False) -> dic
                   ("year_profit", "price", "profit_margin_pct", "return_on_equity_pct", "cash")]
         points.append(Point("one_time", AGAINST, found["one_time"], "Yahoo Finance, company reports", report, weight=3))
     points.sort(key=lambda p: -p.weight)
+    return found, points, known, worked_out
+
+
+def build(symbol: str, today: date | None = None, remember: bool = False) -> dict:
+    """Everything on the Research tab. `remember` keeps today's points, to show what is new next time."""
+    info = database.instrument(symbol)
+    if not is_company(info):
+        raise ValueError(f"{info['name']} is not a company, so there is no company research for it")
+    symbol, today = info["symbol"], today or datetime.now(UTC).date()
+    market.fundamentals(symbol)  # fetches them if they are a day old
+    found, points, known, worked_out = weigh(info, today, screener.table(info["market"]))
+    found |= {"outside": outside.about(symbol), "price_assumes": price_assumes(info, known, found.pop("market_cap"))}
     missing = []
     if not known:
         missing.append("No yearly report from the past two years is available, or it is in another currency")
@@ -437,5 +452,5 @@ def build(symbol: str, today: date | None = None, remember: bool = False) -> dic
             "against": [asdict(p) for p in points if p.side == AGAINST], "missing": missing,
             "notes": [*NOTES, *found.get("notes", [])],
             "reason": reason(symbol), "since_bought": _since_bought(symbol, known),
-            "since_last": _compare_with_last(symbol, points, found["day"]) if remember else None,
+            "since_last": compare_with_last(symbol, points, found["day"]) if remember else None,
             "market": config.MARKETS[info["market"]]}

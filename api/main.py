@@ -31,6 +31,7 @@ from engine import (
     forecasts,
     fund_returns,
     funds,
+    holdings_research,
     indicators,
     leaks,
     market,
@@ -338,6 +339,12 @@ def portfolio_checkup():
     """How the money is spread, what moves together, and what bad markets would have done to today's holdings."""
     market.freshen(portfolio.owned_symbols())
     return market.plain(checkup.build())
+
+
+@app.get("/portfolio/research", tags=["portfolio"])
+def portfolio_research():
+    """Every company you own: what changed since you last looked, what they have in common, and your own reasons."""
+    return market.plain(holdings_research.build())
 
 
 @app.get("/portfolio/matters", tags=["portfolio"])

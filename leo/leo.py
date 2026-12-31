@@ -16,6 +16,7 @@ from engine import (
     events,
     fund_returns,
     funds,
+    holdings_research,
     leaks,
     market,
     outside,
@@ -395,6 +396,28 @@ def both_sides(symbol: str) -> dict:
                                                 "Download prices and company numbers on the Data page.")
 
 
+def my_companies() -> dict:
+    """What changed at the companies the user owns, and what they have in common."""
+    found, facts = holdings_research.build(), []
+    say = lambda text, symbol=None: facts.append(  # noqa: E731
+        Evidence("fundamental", text, "Company reports, prices and notices", found["day"], None, symbol))
+    for c in found["changed"][:4]:
+        for word, points in (("New", c["since_last"]["new"]), ("No longer true", c["since_last"]["gone"])):
+            for p in points[:2]:
+                say(f"{c['name']}, since {c['since_last']['day']}: {word}, {p['side']} it: {p['text']}", c["symbol"])
+    for t in found["shared"][:3]:
+        say(f"{t['label']} at {len(t['companies'])} of the companies owned: "
+            f"{', '.join(c['name'] for c in t['companies'])}."
+            + (f" Together they are {t['share_pct']:.0f}% of {found['share_of']}." if t["share_pct"] else ""))
+    for c in found["companies"][:3]:
+        for side in ("for", "against"):
+            if c[side]:
+                say(f"{c['name']}, {side} it: {c[side][0]['text']}", c["symbol"])
+    return _answer("What do the newest facts say about the companies the user owns, and what do they have in common?",
+                   facts, length="four or five", empty="You own no company that I have numbers for. Add your trades on "
+                                                       "the Portfolio page, then download company numbers.")
+
+
 def results(symbol: str) -> dict:
     """The newest quarterly results, with the user's own reason next to them."""
     info = database.instrument(symbol)
@@ -442,6 +465,8 @@ _RESULTS = re.compile(r"\b(?:results?|earnings|quarter\w*)\b", re.I)
 _SIDES = re.compile(r"\b(?:for and against|pros and cons|bull\w*|bear\w*|strengths?|weakness\w*|both sides|research|"
                     r"good company|should i (?:buy|sell|keep|hold)|worth (?:buying|it)|risks?)\b", re.I)
 
+_COMPANIES = re.compile(r"\b(?:compan(?:y|ies)|research|results?|earnings|chang\w+|new|in common|strengths?|"
+                        r"weakness\w*)\b", re.I)
 _UNUSUAL = re.compile(r"\b(?:unusual\w*|strange\w*|detective|abnormal\w*)\b", re.I)
 # Needs a word for an event and a word for the future, or "coming up" on its own.
 _EVENT = r"(?:results?|earnings|dividends?|board meetings?|bonus|split|events?)"
@@ -517,6 +542,9 @@ def ask(question: str, symbol: str | None = None) -> dict:
         used, result = ["news"], warning_signs(stocks or portfolio.owned_symbols())
     elif not stocks and _WORRY.search(question):
         used, result = ["data", "news"], should_i_worry()
+    elif not stocks and _MINE.search(question) and _COMPANIES.search(question) and not any(
+            p.search(question) for p in (_WHY, _RETURN, _TAX, _RISK, _REVIEW, _FORECAST)):
+        used, result = ["data", "news", "research"], my_companies()
     elif not stocks and _UNUSUAL.search(question):
         codes = [c for c in markets if c in detective.MARKETS] or list(detective.MARKETS)
         used, result = ["research", "news"], unusual_moves(codes)
