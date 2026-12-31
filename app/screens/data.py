@@ -1,4 +1,5 @@
 import json
+import os
 from datetime import UTC, datetime, timedelta
 
 import httpx
@@ -45,6 +46,9 @@ with prices:
 
 if running.open:
     with running:
+        if os.name == "nt":
+            st.caption(config.POWERSHELL)
+
         def alive(seen: bool, name: str, command: str, use: str) -> None:
             state = "is running" if seen else f"is off. Start everything with `mi start`, or only this with `{command}`"
             st.markdown(f"{':material/check_circle:' if seen else ':material/cancel:'} **{name}** {state}  \n"

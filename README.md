@@ -15,6 +15,9 @@ source .venv/bin/activate        # Windows: .venv\Scripts\activate
 pip install -e .
 ```
 
+On Windows, PowerShell already uses `mi` for moving files. Type `mi.exe` there wherever it says `mi`, such as
+`mi.exe start`.
+
 Try it with made-up data, no internet needed:
 
 ```bash

@@ -275,6 +275,8 @@ def _check() -> int:
             print(fill("       > ", c.fix), flush=True)
         found.append(c)
     print(f"\n{setup_check.summary(found)}")
+    if os.name == "nt":
+        print(config.POWERSHELL)
     return int(setup_check.offline(found) or any(c.state == setup_check.FIX for c in found))
 
 

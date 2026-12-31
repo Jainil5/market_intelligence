@@ -3,6 +3,8 @@
 import os
 from pathlib import Path
 
+# PowerShell already uses "mi" for moving files, and runs that instead of this program.
+POWERSHELL = "In PowerShell, type mi.exe wherever it says mi."
 ROOT = Path(__file__).resolve().parent.parent
 MARKETS = {"IN": "India", "US": "United States", "CRYPTO": "Crypto"}
 

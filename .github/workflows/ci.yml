@@ -49,6 +49,8 @@ jobs:
       - run: pip install -e ".[dev]"
       - run: pytest -q tests/test_autostart.py --durations=5
       # The same with the real worker, as the user does it.
-      - run: mi autostart on
-      - run: mi autostart status
-      - run: mi autostart off
+      - run: mi autostart on && sleep 5 && mi autostart status && mi autostart off
+        shell: bash
+      # PowerShell has its own "mi".
+      - run: mi.exe autostart status
+        if: runner.os == 'Windows'
