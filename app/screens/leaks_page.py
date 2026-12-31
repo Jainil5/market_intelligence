@@ -76,11 +76,13 @@ def load() -> None:
             with st.form("one-fund", border=False):
                 fund = st.selectbox("Fund", found, format_func=lambda f: f["name"])
                 units = st.text_input("Units")
+                paid = st.text_input("Amount paid, ₹ (optional)", help="Needed to work out your profit.")
                 bought = st.date_input("Bought on (optional)", None, min_value=date(1990, 1, 1), max_value=date.today(),
                                        format="DD/MM/YYYY")
                 if st.form_submit_button("Add fund"):
                     try:
-                        funds.add(fund["code"], units.replace(",", ""), bought.isoformat() if bought else "")
+                        funds.add(fund["code"], units.replace(",", ""), bought.isoformat() if bought else "",
+                                  paid.replace(",", ""))
                     except ValueError as e:
                         st.error(f"{e}.")
                     else:

@@ -1,7 +1,7 @@
 import streamlit as st
 
 from app import ui
-from engine import portfolio, redflags, tax, taxwatch
+from engine import funds, portfolio, redflags, tax, taxwatch
 from leo import detective, monthly, mywhy, worry
 
 ui.page("What matters")
@@ -57,6 +57,7 @@ def look() -> None:
 
 
 def why() -> None:
+    ui.shares_only()
     with st.spinner("Working out what moved your money…"):
         found = mywhy.build()
     if not found["holdings"]:
@@ -182,6 +183,7 @@ def taxes() -> None:
 
 
 def review() -> None:
+    ui.shares_only()
     possible = monthly.months()
     if not possible:
         st.write("The first review comes after the month of your first trade has ended.")
@@ -193,7 +195,7 @@ def review() -> None:
     if not (f := found["figures"]):
         return
     a, b, c = st.columns(3)
-    a.metric("Your money", ui.signed(f["gain"], places=0))
+    a.metric(f"Your {funds.shares_or_money()}", ui.signed(f["gain"], places=0))
     b.metric("The same in the Nifty 50", ui.signed(f["nifty_gain"], places=0))
     c.metric("New money put in", inr(f["put_in"]))
     if found["changes"]:
@@ -205,9 +207,9 @@ def review() -> None:
         item(found["check"], "check")
     if len(found["quarter"]) == 3:
         st.subheader("The quarter")
-        ui.table([{"Month": q["name"], "Your money": q["gain"], "Nifty 50": q["nifty_gain"],
+        ui.table([{"Month": q["name"], "Yours": q["gain"], "Nifty 50": q["nifty_gain"],
                    "Difference": q["gain"] - q["nifty_gain"]} for q in found["quarter"]],
-                 dict.fromkeys(("Your money", "Nifty 50", "Difference"), "gain0"))
+                 dict.fromkeys(("Yours", "Nifty 50", "Difference"), "gain0"))
     if found["not_counted"]:
         st.caption(f"Not counted: {', '.join(found['not_counted'])}.")
     st.caption("The review of the last month also comes as a message on the 1st, or on the first day the app is on.")

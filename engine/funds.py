@@ -9,7 +9,7 @@ import logging
 import re
 import sqlite3
 import time
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from functools import lru_cache
@@ -93,11 +93,11 @@ def _wanted_days(since: str | None, today: date) -> list[date]:
             if first - timedelta(days=184) <= d < today - timedelta(days=5) and d >= DIRECT_BEGAN]
 
 
-def refresh(tell=lambda words: None) -> list[str]:
-    """Bring the fund list up to date, once a day, and fetch old prices that are missing. Returns what went wrong."""
+def latest(tell=lambda words: None) -> list[str]:
+    """Bring today's prices up to date, twice a day at most. Returns what went wrong."""
     if config.is_demo():
         return []
-    problems, today = [], date.today()
+    problems = []
     saved = database.rows("SELECT value FROM settings WHERE key = 'funds_at'")
     old = not saved or datetime.now(UTC) - datetime.fromisoformat(saved[0]["value"]) > timedelta(hours=12)
     if old and time.monotonic() - _last_try.get("list", float("-inf")) > 600:
@@ -107,6 +107,68 @@ def refresh(tell=lambda words: None) -> list[str]:
             save_list(amfi.latest())
         except SourceError as e:
             problems.append(f"Fund prices could not be updated: {e}")
+    return problems + _day_before()
+
+
+def _owned_prices() -> list[dict]:
+    return database.rows("""SELECT DISTINCT f.code, f.date, f.nav FROM funds f JOIN fund_holdings h
+                            ON f.code = h.code OR (h.isin != '' AND h.isin IN (f.isin, f.isin2))
+                            WHERE CAST(h.units AS REAL) > 0""")
+
+
+def _day_before() -> list[str]:
+    """Keep each day's price of the user's funds, and fetch the day before the newest one if the app missed it."""
+    mine = _owned_prices()
+    if not mine:
+        return []
+    with database.connect() as db:
+        db.executemany("INSERT OR REPLACE INTO fund_days VALUES (?,?,?)",
+                       [(f["code"], f["date"], f["nav"]) for f in mine])
+    newest = Counter(f["date"] for f in mine).most_common(1)[0][0]
+    want = date.fromisoformat(newest) - timedelta(days=1)
+    while want.weekday() > 4:
+        want -= timedelta(days=1)
+    have = {r["code"] for r in database.rows("SELECT code FROM fund_days WHERE day BETWEEN ? AND ?",
+                                             (want.isoformat(), _back(newest, 1)))}
+    need = {f["code"] for f in mine if f["date"] == newest} - have
+    key = f"before:{newest}:{len(need)}"
+    if not need or time.monotonic() - _last_try.get(key, float("-inf")) < 600:
+        return []
+    _last_try[key] = time.monotonic()
+    try:
+        for back in range(8):  # over a holiday
+            day = want - timedelta(days=back)
+            if day.weekday() < 5 and len(navs := amfi.on(day)) >= FULL_LIST:
+                with database.connect() as db:
+                    db.executemany("INSERT OR REPLACE INTO fund_days VALUES (?,?,?)",
+                                   [(f["code"], day.isoformat(), str(navs[f["code"]])) for f in mine
+                                    if f["code"] in navs and day.isoformat() < f["date"]])
+                return []
+    except SourceError as e:
+        return [f"The change of your funds could not be worked out: {e}"]
+    return []
+
+
+def _back(day: str, days: int) -> str:
+    return (date.fromisoformat(day) - timedelta(days=days)).isoformat()
+
+
+def day_before() -> dict[str, dict]:
+    """{code: {day, nav}} just before each fund's newest price. A gap of more than a long weekend is not a day."""
+    found = {}
+    for f in _owned_prices():
+        row = database.rows("SELECT day, nav FROM fund_days WHERE code = ? AND day < ? AND day >= ? "
+                            "ORDER BY day DESC LIMIT 1", (f["code"], f["date"], _back(f["date"], 5)))
+        if row:
+            found[f["code"]] = {"day": row[0]["day"], "nav": Decimal(row[0]["nav"])}
+    return found
+
+
+def refresh(tell=lambda words: None) -> list[str]:
+    """Bring today's prices up to date, and fetch the old ones that the Money leaks page needs."""
+    if config.is_demo():
+        return []
+    problems, today = latest(tell), date.today()
     if not database.rows("SELECT 1 FROM funds LIMIT 1"):
         return problems
     have = {r["day"] for r in database.rows("SELECT DISTINCT day FROM fund_navs")}
@@ -196,6 +258,11 @@ def holdings() -> list[dict]:
              "entries": entries[h["id"]]} for h in database.rows("SELECT * FROM fund_holdings ORDER BY name, id")]
 
 
+def shares_or_money() -> str:
+    """What a share of the trades is a share of: all the money, unless there are funds next to them."""
+    return "shares" if holdings() else "money"
+
+
 def _put(db, h: dict) -> None:
     row = db.execute("INSERT INTO fund_holdings (name,isin,code,folio,units,nav,nav_date,source) "
                      "VALUES (?,?,?,?,?,?,?,?)", (h["name"], h["isin"], h["code"], h["folio"], str(h["units"]),
@@ -221,24 +288,26 @@ def statement() -> dict | None:
     return json.loads(found[0]["value"]) if found else None
 
 
-def add(code: str, units, bought: str = "") -> None:
-    """One fund by hand. Without a buy date only the yearly cost can be worked out."""
+def add(code: str, units, bought: str = "", paid=None) -> None:
+    """One fund by hand. Without a buy date its past cost is not known, and without `paid` its profit is not."""
     fund = find(code=code)
     if not fund:
         raise database.NotFound(f"No fund with the code {code}")
     try:
-        units = Decimal(str(units))
+        units, paid = Decimal(str(units)), Decimal(str(paid)) if paid not in (None, "") else None
         day = date.fromisoformat(bought).isoformat() if bought else ""
     except (InvalidOperation, ValueError) as e:
-        raise ValueError("Give the units as a number and the date as 2024-03-05") from e
+        raise ValueError("Give the units and the amount as numbers, and the date as 2024-03-05") from e
     if not units.is_finite() or units <= 0:
         raise ValueError("Units must be more than 0")
+    if paid is not None and (not paid.is_finite() or paid < 0):
+        raise ValueError("The amount paid cannot be less than 0")
     if day > date.today().isoformat():
         raise ValueError("The buy date is in the future")
     with database.connect() as db:
         _put(db, {"name": fund["name"], "isin": fund["isin"], "code": code, "folio": "", "units": units, "nav": "",
                   "nav_date": "", "source": "hand",
-                  "entries": [{"date": day, "kind": "purchase" if day else "opening", "units": units, "amount": None}]})
+                  "entries": [{"date": day, "kind": "purchase" if day else "opening", "units": units, "amount": paid}]})
 
 
 def remove(number: int | None = None) -> None:

@@ -14,6 +14,7 @@ from engine import (
     config,
     database,
     events,
+    funds,
     leaks,
     market,
     portfolio,
@@ -224,8 +225,8 @@ def my_checkup() -> dict:
     inr = lambda amount: money(abs(amount), "INR", 0)  # noqa: E731
     top = c["holdings"][0]
     sector, share = max(c["sectors"].items(), key=lambda kv: kv[1])
-    facts = [f"{top['name']} is {top['share_pct']:.0f}% of your money. The largest sector is {sector}, with "
-             f"{share:.0f}%."]
+    facts = [f"{top['name']} is {top['share_pct']:.0f}% of your {funds.shares_or_money()}. "
+             f"The largest sector is {sector}, with {share:.0f}%."]
     if c["alike"]:
         facts.append(f"Your {c['alike']['holdings']} holdings swing like about {c['alike']['like_separate']:.1f} "
                      "unrelated ones of equal size.")

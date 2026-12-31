@@ -106,9 +106,12 @@ def _funds(through: date) -> None:
     with database.connect() as db:
         db.executemany("INSERT OR REPLACE INTO funds VALUES (?,?,?,?,?,?,?,?,?,?,?)", listed)
         db.executemany("INSERT OR REPLACE INTO fund_navs VALUES (?,?,?)", old)
+        db.executemany("INSERT OR REPLACE INTO fund_days VALUES (?,?,?)", [
+            (f[0], (through - timedelta(days=1)).isoformat(), str(round(float(f[7]) / 1.003, 4))) for f in listed])
     if not funds.holdings():
-        for own, units, bought in (("900000", 900, 1500), ("900002", 700, 1100), ("900019", 400, 300)):
-            funds.add(own, units, (through - timedelta(days=bought)).isoformat())
+        for own, units, bought, paid in (("900000", 900, 1500, 36000), ("900002", 700, 1100, 22000),
+                                         ("900019", 400, 300, 22000)):
+            funds.add(own, units, (through - timedelta(days=bought)).isoformat(), paid)
 
 
 def _events() -> None:

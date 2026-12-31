@@ -81,7 +81,7 @@ def test_a_message_when_one_grows_too_large(give_prices):
     assert checkup.watch() == 0
     give_prices("TCS", [100.0] * 4 + [200.0])
     assert checkup.watch() == 1 and checkup.watch() == 0
-    assert "66.7% of your portfolio" in notify.latest()[0]["title"]
+    assert "66.7% of your money" in notify.latest()[0]["title"]
     give_prices("TCS", [100.0] * 5)
     assert checkup.watch() == 0
     give_prices("TCS", [100.0] * 4 + [200.0])

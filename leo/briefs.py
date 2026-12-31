@@ -2,7 +2,7 @@
 
 from datetime import UTC, date, datetime, timedelta
 
-from engine import checkup, config, database, events, forecasts, market, notify, portfolio
+from engine import checkup, config, database, events, forecasts, funds, market, notify, portfolio, wealth
 from engine.text import money, moved
 from leo import monthly, worry
 from sources import news
@@ -13,9 +13,12 @@ INDIA = market.ZONES["IN"]
 def _portfolio(changes: dict[str, float], period: str) -> list[str]:
     summary = portfolio.summary()
     held = [h for h in summary["holdings"] if h["price"] is not None and h["quantity"]]
-    if not held:
+    if not held and not funds.holdings():
         return []
-    lines = [f"Your portfolio is worth {money(summary['total']['value'], 'INR', 0)}."]
+    whole = wealth.build(summary)
+    lines = [f"Your portfolio is worth {money(whole['total']['value'], 'INR', 0)}."]
+    if f := whole["mutual_funds"]:
+        lines[0] = lines[0][:-1] + f", with {money(f['value'], 'INR', 0)} of it in mutual funds."
     ranked = sorted((h for h in held if h["symbol"] in changes), key=lambda h: -abs(changes[h["symbol"]]))
     if ranked:
         lines.append(f"Biggest moves in what you own, {period}: "
@@ -31,7 +34,7 @@ def _mix(changes: dict[str, float]) -> list[str]:
     if not c["holdings"]:
         return []
     top = c["holdings"][0]
-    lines = [f"Largest holding: {top['name']}, {top['share_pct']:.0f}% of your money"]
+    lines = [f"Largest holding: {top['name']}, {top['share_pct']:.0f}% of your {funds.shares_or_money()}"]
     held = {h["symbol"]: float(h["value"]) for h in c["holdings"]}
     if len(held) > 1 and held.keys() <= changes.keys():
         before = {s: v / (1 + changes[s] / 100) for s, v in held.items()}
@@ -93,7 +96,7 @@ def morning(today: date) -> str:
     owned = {s: market.quote(s) for s in portfolio.owned_symbols()}
     changes = {s: float(q["change_pct"]) for s, q in owned.items() if q and q["change_pct"] is not None}
     lines = _portfolio(changes, "in their latest session")
-    if lines:
+    if lines and changes:
         found = worry.build(today)
         lines[1:1] = [] if found["prices_old"] else [found["today"]]
         lines += [one] if (one := worry.one_line(found)) else []

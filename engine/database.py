@@ -68,6 +68,8 @@ CREATE INDEX IF NOT EXISTS funds_isin ON funds (isin);
 CREATE INDEX IF NOT EXISTS funds_isin2 ON funds (isin2);
 CREATE TABLE IF NOT EXISTS fund_navs (
   code TEXT NOT NULL, day TEXT NOT NULL, nav TEXT NOT NULL, PRIMARY KEY (code, day)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS fund_days (  -- the newest prices of the user's own funds, to see how each day went
+  code TEXT NOT NULL, day TEXT NOT NULL, nav TEXT NOT NULL, PRIMARY KEY (code, day)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS fund_holdings (
   id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, isin TEXT NOT NULL, code TEXT NOT NULL,
   folio TEXT NOT NULL, units TEXT NOT NULL, nav TEXT NOT NULL, nav_date TEXT NOT NULL, source TEXT NOT NULL);

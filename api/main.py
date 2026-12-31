@@ -41,6 +41,7 @@ from engine import (
     screener,
     tax,
     taxwatch,
+    wealth,
 )
 from leo import briefs, client, detective, draft_alert, leo, monthly, mywhy, worry
 from sources import news
@@ -251,8 +252,13 @@ class NewTransaction(BaseModel):
 
 @app.get("/portfolio", tags=["portfolio"])
 def get_portfolio():
+    """Your shares and crypto. `mutual_funds` holds the funds, and `with_mutual_funds` is the total of everything."""
     market.freshen(portfolio.owned_symbols())
-    return market.plain(portfolio.summary())
+    if funds.holdings():
+        funds.latest()
+    summary = portfolio.summary()
+    whole = wealth.build(summary)
+    return market.plain({**summary, "mutual_funds": whole["mutual_funds"], "with_mutual_funds": whole["total"]})
 
 
 @app.get("/portfolio/transactions", tags=["portfolio"])
@@ -404,6 +410,7 @@ def tell_share_change(body: ShareChange):
 class NewFund(BaseModel):
     code: str = Field(min_length=1, max_length=20, description="AMFI's code, from GET /funds/search")
     units: str = Field(max_length=30)
+    paid: str = Field("", max_length=30, description="Rupees. Without it no profit can be worked out")
     bought: str = Field("", max_length=10, description="Such as 2024-03-05. Leave it out if you do not know")
 
 
@@ -434,7 +441,7 @@ def search_funds(q: Annotated[str, Query(min_length=2, max_length=100)]):
 
 @app.post("/funds", status_code=201, tags=["funds"])
 def add_fund(body: NewFund):
-    funds.add(body.code, body.units, body.bought)
+    funds.add(body.code, body.units, body.bought, body.paid)
 
 
 @app.delete("/funds/{number}", status_code=204, tags=["funds"])

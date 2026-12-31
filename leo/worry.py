@@ -4,7 +4,7 @@ import json
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 
-from engine import checkup, database, events, market, notify, portfolio, redflags, taxwatch
+from engine import checkup, database, events, funds, market, notify, portfolio, redflags, taxwatch
 from engine.text import money, moved
 from leo import detective, mywhy
 
@@ -63,7 +63,8 @@ def build(today: date | None = None) -> dict:
              "symbol": f["symbol"], "title": f"{f['name']}: {f['label'].lower()}",
              "text": f"{f['meaning']} Notice of {f['date']}: {f['title']}", "source": f["source"], "url": f["url"],
              "amount": total * share[f["symbol"]] / 100 if f["symbol"] in share else None},
-            serious or share.get(f["symbol"], 0) >= LARGE_PCT, "common, and a small part of your money")
+            serious or share.get(f["symbol"], 0) >= LARGE_PCT, "common, and a small part of your "
+            + funds.shares_or_money())
 
     old = mywhy.is_old(why, today)
     unusual = {c["symbol"]: c for code in detective.MARKETS for c in detective.cases(code)["cases"]
@@ -88,7 +89,7 @@ def build(today: date | None = None) -> dict:
     for h in check["holdings"]:
         if line is not None and h["share_pct"] > line and h["sector"] != "Index":
             put({"kind": "share", "symbol": h["symbol"], "amount": h["value"],
-                 "title": f"{h['name']} is {h['share_pct']:.0f}% of your money",
+                 "title": f"{h['name']} is {h['share_pct']:.0f}% of your {funds.shares_or_money()}",
                  "text": f"You asked to be told above {line.normalize():f}%."}, True)
 
     for t in taxwatch.due(taxwatch.build(today)):

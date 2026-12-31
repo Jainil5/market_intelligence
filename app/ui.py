@@ -12,7 +12,7 @@ import altair as alt
 import pandas as pd
 import streamlit as st
 
-from engine import config, database, download
+from engine import config, database, download, funds
 from engine.text import money
 from sources import news
 
@@ -227,6 +227,30 @@ def hero(name: str, figure: str, move: str = "", change: float | None = None, no
             f'<div class="figure">{escape(figure)}</div>'
             f'<div class="move {tone(change)}">{escape(move)} <span>{escape(note)}</span></div></div>'
             f"<dl>{listed}</dl></div>")
+
+
+def total_hero(w: dict) -> None:
+    """The user's whole money. `w` is wealth.build()."""
+    t, s, f = w["total"], w["shares"], w["mutual_funds"]
+    profit = [("Paper profit", signed(t["paper_profit"], places=0), pct(t["paper_profit_pct"]), t["paper_profit"]),
+              ("Booked profit" + (", shares" if f else ""), signed(t["booked_profit"], places=0), "", None)]
+    if not f:
+        hero("Portfolio value", money(t["value"], "INR", 0), signed(t["today_change"], places=0), t["today_change"],
+             "in the latest session", profit)
+        return
+    parts = [("Mutual funds", money(f["value"], "INR", 0), "" if f["change"] is None else
+              f"{signed(f['change'], places=0)} on {day(f['change_date'])}", f["change"])]
+    if s["value"]:
+        parts.insert(0, ("Shares", money(s["value"], "INR", 0),
+                         f"{signed(s['today_change'], places=0)} in the latest session", s["today_change"]))
+    hero("Portfolio value", money(t["value"], "INR", 0), signed(t["today_change"], places=0), t["today_change"],
+         "in the newest prices", [*parts, *profit])
+
+
+def shares_only() -> None:
+    """Said on the tabs that look at trades in shares, when the user also has mutual funds."""
+    if funds.holdings():
+        st.caption("This is about your shares. Your mutual funds are not in it.")
 
 
 def _spark(points: list[float]) -> str:

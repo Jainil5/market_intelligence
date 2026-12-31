@@ -7,7 +7,7 @@ from datetime import date, timedelta
 
 import pandas as pd
 
-from engine import checkup, database, events, portfolio, redflags, returns
+from engine import checkup, database, events, funds, portfolio, redflags, returns
 from engine.text import money
 from leo import detective
 
@@ -123,7 +123,7 @@ def _to_check(flags: list[dict], used: set[str], today: date) -> dict | None:
     c = checkup.build()
     if c["holdings"] and (top := c["holdings"][0])["share_pct"] >= 25 and top["sector"] != "Index":
         return {"symbol": top["symbol"], "url": None,
-                "title": f"{top['name']} is {top['share_pct']:.0f}% of your money",
+                "title": f"{top['name']} is {top['share_pct']:.0f}% of your {funds.shares_or_money()}",
                 "text": "What happens to it decides much of what happens to your total.", "source": "Your holdings"}
     return None
 
@@ -174,7 +174,8 @@ def verdict(found: dict) -> str:
         return "There are not enough saved prices for this month."
     inr = lambda amount: money(abs(amount), "INR", 0)  # noqa: E731
     made = lambda amount: f"{'gained' if amount >= 0 else 'lost'} {inr(amount)}"  # noqa: E731
-    text = f"Your money {made(f['gain'])}. The same money in the Nifty 50 would have {made(f['nifty_gain'])}."
+    text = f"Your {funds.shares_or_money()} {made(f['gain'])}. " \
+           f"The same money in the Nifty 50 would have {made(f['nifty_gain'])}."
     if abs(f["put_in"]) >= 1:
         text += f" You put in {inr(f['put_in'])} more." if f["put_in"] > 0 else ""
     return text

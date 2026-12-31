@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 import pandas as pd
@@ -6,7 +6,7 @@ import streamlit as st
 
 from app import ui
 from brokers import csv_import, tradebook, zerodha
-from engine import backup, checkup, config, database, market, portfolio, returns, tax
+from engine import backup, checkup, config, database, funds, market, portfolio, returns, tax, wealth
 
 ui.page("Portfolio")
 if message := st.session_state.pop("portfolio_message", None):
@@ -98,6 +98,7 @@ def review_trades(found: dict) -> None:
 
 
 def against_nifty() -> None:
+    ui.shares_only()
     with st.spinner("Comparing with the Nifty 50…"):
         r = returns.against_nifty()
         past = returns.history() if r["stocks"] else {"days": []}
@@ -258,6 +259,9 @@ def taxes() -> None:
 
 
 def add_or_import() -> None:
+    if st.button("Add mutual funds", type="tertiary", icon=":material/add:",
+                 help="Import a fund statement or add one fund, on the Money leaks page."):
+        st.switch_page("screens/leaks_page.py")
     add, load, broker = st.columns(3)
     with broker.container(border=True):
         st.markdown("**Load from Zerodha**")
@@ -326,14 +330,13 @@ def add_or_import() -> None:
 def holdings() -> None:
     with st.spinner("Checking prices…"):
         market.freshen(["NIFTY50", *portfolio.owned_symbols()])
+        problems = funds.latest() if funds.holdings() else []
     summary = portfolio.summary()
-    total = summary["total"]
+    whole = wealth.build(summary)
     with st.container(key="hero"):
-        ui.hero("Portfolio value", ui.money(total["value"], "INR", 0), ui.signed(total["today_change"], places=0),
-                total["today_change"], "in the latest session", [
-                    ("Paper profit", ui.signed(total["paper_profit"], places=0), ui.pct(total["paper_profit_pct"]),
-                     total["paper_profit"]),
-                    ("Booked profit", ui.signed(total["booked_profit"], places=0), "", None)])
+        ui.total_hero(whole)
+    for line in problems:
+        st.warning(f"{line}.")
     for m in summary["not_in_total"]:
         st.warning(f"{m['symbol']}: {m['reason']}")
 
@@ -342,6 +345,8 @@ def holdings() -> None:
     priced = [h for h in open_holdings if h["price"]]
     status = {f"{h['price_status']}, {ui.when({'time': h['price_time']})}" for h in priced}
     if open_holdings:
+        if whole["mutual_funds"]:
+            st.subheader("Shares and crypto" if any(h["market"] == "CRYPTO" for h in open_holdings) else "Shares")
         ui.table([{
             "Name": h["name"], "Quantity": h["quantity"], "Average price": h["average_price"], "Price": h["price"],
             "3 months": ui.trend(h["symbol"]), "Value": h["value"], "Latest session": h["today_change"],
@@ -357,17 +362,44 @@ def holdings() -> None:
         st.caption("Click a row to open the stock."
                    + (f" Prices: {status.pop()}." if len(status) == 1 and len(priced) == len(open_holdings) else ""))
 
+    if whole["mutual_funds"]:
+        fund_holdings(whole)
     parts = {label: split for label, split in summary["split_pct"].items() if len(split) > 1}  # 100% says nothing
     for column, (label, split) in zip(st.columns(max(len(parts), 1), gap="large"), parts.items(), strict=False):
         with column:
-            st.subheader(f"By {label}")
+            st.subheader(f"By {label}" + (", without mutual funds" if whole["mutual_funds"] else ""))
             ui.shares([(config.MARKETS.get(name, name), float(share)) for name, share in split.items()])
     rate = summary["usd_inr"]
-    st.caption(" ".join(summary["notes"])
-               + (f" 1 USD = ₹{rate['rate']} on {ui.day(rate['date'])} ({rate['source']})." if rate else ""))
+    if open_holdings:
+        st.caption(" ".join(summary["notes"])
+                   + (f" 1 USD = ₹{rate['rate']} on {ui.day(rate['date'])} ({rate['source']})." if rate else ""))
+
+
+def fund_holdings(whole: dict) -> None:
+    f, total = whole["mutual_funds"], whole["total"]["value"]
+    st.subheader("Mutual funds")
+    if f["funds"]:
+        ui.table([{"Name": h["name"], "Kind": h["kind"] or "–", "Units": h["units"], "Price": h["nav"],
+                   "Value": h["value"], "Newest day": h["change"], "Paper profit": h["paper_profit"],
+                   "Paper profit, %": h["paper_profit_pct"], "Share of all": h["value"] / total * 100}
+                  for h in f["funds"]],
+                 {"Units": "number", "Price": "money", "Value": "money0", "Newest day": "gain0",
+                  "Paper profit": "gain0", "Paper profit, %": "change", "Share of all": "percent"},
+                 column_config={"Name": st.column_config.TextColumn(width=370)}, key="fund-holdings")
+        late = [h["name"] for h in f["funds"] if h["nav_date"] < (
+            date.fromisoformat(f["date"]) - timedelta(days=wealth.OLD_DAYS)).isoformat()]
+        st.caption(f"Prices from {ui.day(f['date'])}. Funds have one price a day, published at night."
+                   + (f" Older price: {'; '.join(late)}." if late else "")
+                   + (f" No buy price is known, so no profit is counted, for {'; '.join(f['no_cost'])}."
+                      if f["no_cost"] else ""))
+    for m in f["not_in_total"]:
+        st.warning(ui.text(f"Not in the total: {m['name']}. {m['reason']}."))
+    if st.button("See what your funds cost you", type="tertiary", icon=":material/water_drop:"):
+        st.switch_page("screens/leaks_page.py")
 
 
 def check_up() -> None:
+    ui.shares_only()
     with st.spinner("Looking at how your holdings move…"):
         market.freshen(portfolio.owned_symbols())
         c = checkup.build()
@@ -393,14 +425,14 @@ def check_up() -> None:
 
     st.subheader("Where your money is")
     big = c["sectors"] and max(c["sectors"].items(), key=lambda kv: kv[1])
-    st.markdown(ui.text(f"{top['name']} is {top['share_pct']:.0f}% of your money. " + (
+    st.markdown(ui.text(f"{top['name']} is {top['share_pct']:.0f}% of your {funds.shares_or_money()}. " + (
         f"Your three largest holdings are {c['top_three_pct']:.0f}%. " if len(c["holdings"]) > 3 else "")
         + f"The largest sector is {big[0]}, with {big[1]:.0f}%."))
     caused = swing["caused_pct"] if swing else {}
     ui.table([{"Name": h["name"], "Sector": h["sector"], "Value": h["value"],
-               "Share of your money": h["share_pct"],
+               "Share": h["share_pct"],
                **({"Share of the ups and downs": caused.get(h["symbol"])} if swing else {})} for h in c["holdings"]],
-             {"Value": "money0", "Share of your money": "percent",
+             {"Value": "money0", "Share": "percent",
               **({"Share of the ups and downs": "percent"} if swing else {})},
              symbols=[h["symbol"] for h in c["holdings"]], key="checkup-holdings")
     if swing:
@@ -431,14 +463,15 @@ def check_up() -> None:
 
     st.subheader("Tell me when one stock gets large")
     share, save, _ = st.columns([2, 1, 3], vertical_alignment="bottom")
-    chosen = share.number_input("Largest share of your money, %", 1, 99,
+    chosen = share.number_input(f"Largest holding, % of your {funds.shares_or_money()}", 1, 99,
                                 int(c["limit_pct"]) if c["limit_pct"] else None,
                                 placeholder="Off", help="You get a message when a stock grows past this. Clear it to "
                                                         "turn it off. Index funds are not counted.")
     if save.button("Save", key="save-limit", width="stretch"):
         checkup.set_limit(chosen)
         st.session_state["portfolio_message"] = (
-            f"You will get a message when a stock is above {chosen}% of your money." if chosen else
+            f"You will get a message when a stock is above {chosen}% of your "
+            f"{funds.shares_or_money()}." if chosen else
             "The message about large holdings is off.")
         st.rerun()
     for m in c["not_counted"]:
@@ -487,13 +520,17 @@ if "zerodha" in st.session_state:
     review(st.session_state["zerodha"])
     st.stop()
 
-if not portfolio.transactions():
+have_trades = bool(portfolio.transactions())
+if not have_trades and not funds.holdings():
     st.write("Add what you own to see its value, your return and your dividends.")
     add_or_import()
     st.stop()
 names = {"Holdings": holdings, "Check-up": check_up, "Against the Nifty 50": against_nifty, "Dividends": dividends,
          "Tax": taxes, "Trades": trades, "Add or import": add_or_import}
-for tab, draw in zip(st.tabs(list(names), on_change="rerun", key="portfolio-tab"), names.values(), strict=True):
+if not have_trades:  # the other tabs are about trades
+    names = {k: names[k] for k in ("Holdings", "Add or import")}
+key = "portfolio-tab" if have_trades else "portfolio-tab-funds"
+for tab, draw in zip(st.tabs(list(names), on_change="rerun", key=key), names.values(), strict=True):
     if tab.open:  # the others are not worked out until they are looked at
         with tab:
             draw()

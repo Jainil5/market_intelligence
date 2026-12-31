@@ -3,36 +3,35 @@ from datetime import date, timedelta
 import streamlit as st
 
 from app import ui
-from engine import config, database, events, market, portfolio, returns
+from engine import config, database, events, funds, market, portfolio, returns, wealth
 from leo import detective, worry
 from sources import news
 
 ui.page("Today")
-owned = portfolio.owned_symbols()
+owned, has_funds = portfolio.owned_symbols(), bool(funds.holdings())
 watched = [r["symbol"] for r in database.rows(
     "SELECT symbol FROM watchlist_items WHERE watchlist = ? ORDER BY symbol", (ui.WATCHLIST,))]
 with st.spinner("Checking prices…"):
     market.freshen([*owned, *watched, "NIFTY50", "SP500", "BTC", "ETH"])
+    if has_funds:
+        funds.latest()
 have_prices = bool(database.rows("SELECT 1 FROM candles c JOIN instruments USING (symbol) "
                                  "WHERE market = 'IN' AND sector != 'Index' LIMIT 1"))
 
 
-def money_panel(total: dict) -> None:
+def money_panel(whole: dict) -> None:
     """The one thing to see first: what the user has, and what it became next to the same money in the index."""
     r = returns.against_nifty()
-    whole = lambda amount: ui.money(abs(amount), "INR", 0)  # noqa: E731
+    show = lambda amount: ui.money(abs(amount), "INR", 0)  # noqa: E731
     with st.container(key="hero"):
-        ui.hero("Portfolio value", ui.money(total["value"], "INR", 0), ui.signed(total["today_change"], places=0),
-                total["today_change"], "in the latest session", [
-                    ("Paper profit", ui.signed(total["paper_profit"], places=0), ui.pct(total["paper_profit_pct"]),
-                     total["paper_profit"]),
-                    ("Booked profit", ui.signed(total["booked_profit"], places=0), "", None)])
+        ui.total_hero(whole)
         if not r["stocks"]:
             return
         word = "more" if r["ahead_by"] >= 0 else "less"
         made = "made" if r["gain"] >= 0 else "lost"
-        st.html(f'<div class="story">Your trades have {made} {whole(r["gain"])} since {ui.day(r["since"])}, '
-                f'{whole(r["ahead_by"])} {word} than the Nifty 50 would have.</div>')
+        what = "share trades" if has_funds else "trades"
+        st.html(f'<div class="story">Your {what} have {made} {show(r["gain"])} since {ui.day(r["since"])}, '
+                f'{show(r["ahead_by"])} {word} than the Nifty 50 would have.</div>')
         past = returns.history()
         if len(past["days"]) > 1:
             colors = ui.PALETTE["dark"]
@@ -43,16 +42,17 @@ def money_panel(total: dict) -> None:
                 {"name": "Money put in", "color": "#8a93a8", "points": line("put_in"), "dashed": True}],
                 unit="₹", panel=True)
             begins = past["days"][0]["date"]
-            st.caption("Money you took out and dividends stay in the lines."
+            st.caption(("The chart is about your shares. " if has_funds else "")
+                       + "Money you took out and dividends stay in the lines."
                        + (f" The chart begins on {ui.day(begins)}, because saved prices go back five years."
                           if begins > (date.fromisoformat(r["since"]) + timedelta(days=10)).isoformat() else "")
                        + (f" Not in the chart, because prices are missing: {', '.join(past['not_shown'])}."
                           if past["not_shown"] else ""))
 
 
-if portfolio.transactions():
+if portfolio.transactions() or has_funds:
     summary = portfolio.summary()
-    money_panel(summary["total"])
+    money_panel(wealth.build(summary))
     if portfolio.owned_symbols():
         matters = worry.build()
         with st.container(border=True, key="matters"):
@@ -64,7 +64,7 @@ if portfolio.transactions():
                 st.switch_page("screens/matters_page.py")
     if summary["not_in_total"]:
         st.warning("Not fully counted: " + "; ".join(f"{m['symbol']} ({m['reason']})" for m in summary["not_in_total"]))
-if not have_prices or not portfolio.transactions():
+if not have_prices or not (portfolio.transactions() or has_funds):
     st.subheader("Set up")
     st.markdown(f"1. {'Prices are downloaded.' if have_prices else 'Open the **Data** tab and download prices.'}\n"
                 "2. Open the **Portfolio** tab and add what you own, or import your Zerodha tradebook.\n"
@@ -89,6 +89,10 @@ left, right = st.columns([6, 5], gap="large")
 with left:
     st.subheader("What you own")
     mine = [h for h in summary["holdings"] if h["quantity"]] if portfolio.transactions() else []
+    if has_funds and (f := wealth.mutual_funds()):
+        change = "" if f["change"] is None else f", {ui.signed(f['change'], places=0)} on {ui.day(f['change_date'])}"
+        st.markdown(f"**Mutual funds:** {ui.money(f['value'], 'INR', 0)} in {len(f['funds'])}{change}. They are listed "
+                    "on the Portfolio tab.")
     if mine:
         mine.sort(key=lambda h: -(h["value_inr"] or 0))
         ui.rows([{"symbol": h["symbol"], "name": h["name"], "spark": ui.trend(h["symbol"]),
@@ -100,7 +104,7 @@ with left:
                   "sign": h["paper_profit"]} for h in mine[:8]], "owned")
         st.caption("Under each value: your paper profit." + (f" {len(mine) - 8} more on the Portfolio tab."
                                                              if len(mine) > 8 else ""))
-    else:
+    elif not has_funds:
         st.write("Nothing yet. Add it on the Portfolio tab.")
 with right:
     st.subheader("Markets")

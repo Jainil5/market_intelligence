@@ -9,7 +9,7 @@ from decimal import Decimal, InvalidOperation
 
 import pandas as pd
 
-from engine import database, market, notify, portfolio
+from engine import database, funds, market, notify, portfolio
 from engine.text import money
 
 FALLS = 3  # how many of the Nifty 50's worst falls to show
@@ -205,7 +205,7 @@ def watch() -> int:
     with database.connect() as db:
         for s in new:
             h, share = now[s]
-            notify.queue(db, "alert", f"{h['name']} is now {share:.1f}% of your portfolio",
+            notify.queue(db, "alert", f"{h['name']} is now {share:.1f}% of your {funds.shares_or_money()}",
                          f"You asked to be told above {line.normalize():f}%. It is worth "
                          f"{money(h['value_inr'], 'INR', 0)} of {money(summary['total']['value'], 'INR', 0)}.")
         db.execute("INSERT OR REPLACE INTO settings VALUES (?,?)", (TOLD, json.dumps(sorted(keep | set(new)))))

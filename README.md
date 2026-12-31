@@ -48,7 +48,7 @@ mi pipeline            # Spark: check old forecasts, retrain if needed, make new
 | Today | Your profit against the Nifty 50, markets, biggest moves, watchlist, news about what you own |
 | What matters | The few things to look at today, why your money moved, red flags in company notices, tax dates, a monthly review |
 | Money leaks | What your mutual funds cost without being noticed, in rupees |
-| Portfolio | Holdings, a check-up of how your money is spread, return against the Nifty 50, dividends, capital gains for tax, trades, adding and importing |
+| Portfolio | Shares, crypto and mutual funds in one total, a check-up of how your money is spread, return against the Nifty 50, dividends, capital gains for tax, trades, adding and importing |
 | Stock | Chart, why it moved, company numbers, dividends, news, forecast |
 | Compare | Up to five stocks, indices or coins on one chart, and whether they move together |
 | Screener | Stocks that match your filters |
@@ -182,6 +182,11 @@ A CAS from CAMS covers KFintech's funds too. Ask for **Detailed** and **with zer
 first purchase. Statements from NSDL and CDSL work without the past cost. The PDF, its password, your name and your PAN
 are never saved. Which shares your funds have in common is not checked, because no official source has it in one place.
 The app explains costs. It never says to switch.
+
+Your funds are also in the total on **Today** and **Portfolio**. Shares and funds are shown next to each other, because
+fund prices come once a day, at night. The profit of a fund needs what you paid: a CAS has it, and there is a box for it
+when you add a fund by hand. ETFs trade like shares, so they count with your shares and not with your funds. The
+check-up, the comparison with the Nifty 50, the tax pages and the monthly review are about your shares only.
 
 ### Portfolio check-up
 
@@ -393,7 +398,7 @@ broker's tax report. It does not work out the tax you owe.
 ## Not built yet
 
 - Angel One sync
-- Which shares your mutual funds have in common, and mutual funds in the total on the Portfolio page
+- Which shares your mutual funds have in common, and mutual funds in the comparison with the Nifty 50
 - One view for a whole family, bank balances and subscriptions. These need consent and data that a private app cannot get.
 
 ## Development
