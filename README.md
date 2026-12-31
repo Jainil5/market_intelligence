@@ -28,6 +28,12 @@ mi download --top 100  # fetch prices, company reports, filings and news
 mi start               # the app, the API and the daily worker together. Ctrl+C stops all three
 ```
 
+Then see if every part works on your computer:
+
+```bash
+mi check               # tries each part and says what to fix. The Data page has it too, under Setup check
+```
+
 `mi start` opens the app in your browser, at http://127.0.0.1:8501. You can also run the parts one by one:
 
 ```bash

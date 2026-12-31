@@ -8,12 +8,12 @@ import streamlit as st
 from app import ui
 from brokers import zerodha
 from connector.setup import server
-from engine import backup, config, database, download, jobs, jumps, notify
+from engine import backup, config, database, download, jobs, jumps, notify, setup_check
 from leo import client
 
 ui.page("Data")
-prices, running, copies, links = st.tabs(["Prices and news", "What is running", "Backup", "Connections"],
-                                         on_change="rerun", key="data-tab")
+prices, running, setup, copies, links = st.tabs(
+    ["Prices and news", "What is running", "Setup check", "Backup", "Connections"], on_change="rerun", key="data-tab")
 
 with prices:
     now = database.top()
@@ -71,6 +71,39 @@ if running.open:
                 "Result": j["status"], "Notes": j["detail"]} for j in ran]), hide_index=True)
         else:
             st.write("Nothing has run yet.")
+
+if setup.open:
+    with setup:
+        st.write("Tries every part for real: your data, the worker, pop-ups, each news and price source, Claude and "
+                 "the local AI. It changes nothing.")
+        if st.button("Check my setup", type="primary", icon=":material/fact_check:", key="setup-run"):
+            found = []
+            with st.status("Trying every part. The local AI can take a few minutes if it is on.") as progress:
+                for c in setup_check.run():
+                    found.append(c)
+                    progress.update(label=f"Checked: {c.name}")
+                progress.update(label="Done", state="complete")
+            st.session_state["setup-found"] = (datetime.now(UTC).isoformat(), found)
+        if done := st.session_state.get("setup-found"):
+            at, found = done
+            wrong = [c for c in found if c.state == setup_check.FIX]
+            (st.warning if wrong or setup_check.offline(found) else st.success)(setup_check.summary(found))
+            for c in wrong:
+                with st.container(border=True):
+                    st.markdown(f":material/build: **{ui.text(c.name)}**  \n{ui.text(c.text)}")
+                    st.markdown(f"**What to do:** {ui.text(c.fix)}")
+            icons = {setup_check.DOWN: ":material/cloud_off:", setup_check.OK: ":material/check_circle:",
+                     setup_check.OFF: ":material/radio_button_unchecked:"}
+            for group in dict.fromkeys(c.group for c in found if c.state != setup_check.FIX):
+                st.subheader(group)
+                answer = [c.name for c in found if c.group == group == "Sources" and c.state == setup_check.OK]
+                if answer:
+                    st.markdown(f"{icons[setup_check.OK]} **{len(answer)} answer**  \n"
+                                f":gray[{ui.text(', '.join(answer))}]")
+                for c in found:
+                    if c.group == group and c.state != setup_check.FIX and c.name not in answer:
+                        st.markdown(f"{icons[c.state]} **{ui.text(c.name)}**  \n:gray[{ui.text(f'{c.text} {c.fix}')}]")
+            st.caption(f"Checked at {ui.moment(at)}. In a terminal, `mi check` does the same.")
 
 if copies.open:
     with copies:

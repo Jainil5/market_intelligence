@@ -31,6 +31,7 @@ def status() -> dict:
         response.raise_for_status()
         installed = [m["name"] for m in response.json()["models"]]
     except (httpx.HTTPError, KeyError, TypeError, ValueError):
-        return {"model": model, "ready": False, "hint": "Ollama is not running. Leo will show evidence only."}
-    ready = model in installed
-    return {"model": model, "ready": ready, "hint": None if ready else f"Run: ollama pull {model}"}
+        return {"model": model, "running": False, "ready": False,
+                "hint": "Ollama is not running. Leo will show evidence only."}
+    ready = (model if ":" in model else f"{model}:latest") in installed  # a name without a tag means the latest
+    return {"model": model, "running": True, "ready": ready, "hint": None if ready else f"Run: ollama pull {model}"}

@@ -64,6 +64,15 @@ def _answer(question: str, evidence: list[Evidence], strength: str | None = None
     return {"text": text, "strength": strength, "written_by": author, "evidence": as_dicts(evidence)}
 
 
+def try_ai(question: str, evidence: list[Evidence]) -> dict:
+    """The local AI's answer to a test question, held to the same rules as every answer, and what was wrong with it."""
+    number(evidence)
+    answer = client.write(prompts.SYSTEM.format(length="two or three"), prompts.user(question, evidence, []))
+    if answer is None:
+        return {"text": "", "problem": "It gave an error or took more than three minutes."}
+    return {"text": answer, "problem": "; ".join(checks.problems(answer, evidence)) or None}
+
+
 def why_moved(symbol: str, use_ai: bool = True) -> dict:
     """Why did it move? With a strength label worked out in Python."""
     info = database.instrument(symbol)

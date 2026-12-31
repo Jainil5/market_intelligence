@@ -14,7 +14,7 @@ TABS = [("portfolio.py", "portfolio-tab", t) for t in
         ("Holdings", "Check-up", "Against the Nifty 50", "Dividends", "Tax", "Trades", "Add or import")] + [
        ("stock.py", "stock-tab", t) for t in ("Chart", "Why it moved", "Company", "Research", "Dividends",
                                               "News", "Forecast")] + [
-       ("data.py", "data-tab", t) for t in ("Prices and news", "Backup", "Connections")] + [
+       ("data.py", "data-tab", t) for t in ("Prices and news", "Setup check", "Backup", "Connections")] + [
        ("backtest_page.py", "backtest-tab", t) for t in ("Summary", "On every stock", "Every trade", "Report")] + [
        ("matters_page.py", "matters-tab", t) for t in
        ("Look at", "Why it moved", "Red flags", "Tax dates", "Monthly review")] + [
@@ -148,3 +148,18 @@ def test_index_prices_alone_do_not_finish_the_set_up(give_prices):
     give_prices("NIFTY50", [100.0] * 5)
     screen = AppTest.from_file(str(PAGES / "today.py"), default_timeout=60).run()
     assert not screen.exception and any("download prices" in m.value for m in screen.markdown)
+
+
+def test_the_setup_check_on_the_page(monkeypatch):
+    from engine import setup_check
+    made = [setup_check.Check("Sources", "Site A", setup_check.OK, "It answers."),
+            setup_check.Check("Sources", "Site B", setup_check.DOWN, "It is down."),
+            setup_check.Check("Messages", "Pop-ups", setup_check.FIX, "No tool.", "Install it")]
+    monkeypatch.setattr(setup_check, "run", lambda: iter(made))
+    screen = AppTest.from_file(str(PAGES / "data.py"), default_timeout=60)
+    screen.session_state["data-tab"] = "Setup check"
+    screen.run()
+    next(b for b in screen.button if b.label == "Check my setup").click().run()
+    said = "\n".join(m.value for m in screen.markdown)
+    assert not screen.exception and "1 thing needs fixing" in screen.warning[0].value
+    assert "Install it" in said and "1 answer" in said and "Site B" in said

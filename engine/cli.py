@@ -6,9 +6,11 @@ import json
 import os
 import secrets
 import shlex
+import shutil
 import socket
 import subprocess
 import sys
+import textwrap
 from datetime import date
 from pathlib import Path
 
@@ -39,6 +41,7 @@ def main() -> None:
     commands.add_parser("backup", help="save your trades, alerts and choices to a file")
     restore = commands.add_parser("restore", help="bring them back from a backup file")
     restore.add_argument("file")
+    commands.add_parser("check", help="try every part of the setup and say what to fix")
     commands.add_parser("connect", help="show how to connect Claude to this system")
     args = parser.parse_args()
 
@@ -87,6 +90,8 @@ def main() -> None:
             print("  Problem:", line)
     elif args.command == "restore":
         _restore(args.file)
+    elif args.command == "check":
+        sys.exit(_check())
     elif args.command == "connect":
         _connect()
     elif args.command == "pipeline":
@@ -223,6 +228,30 @@ def _zerodha(switch: str) -> None:
         print("Saved. Now run mi app, open Portfolio and choose Load from Zerodha.")
     except zerodha.ZerodhaError as e:
         sys.exit(str(e))
+
+
+def _check() -> int:
+    """Prints each part. The result is 1 if something needs fixing, so that scripts can use it."""
+    from engine import setup_check
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="replace")  # some Windows terminals lack letters
+    print("Trying every part. A test pop-up appears, and the local AI can take a few minutes if it is on.")
+    words = {setup_check.OK: "OK", setup_check.OFF: "off", setup_check.DOWN: "down", setup_check.FIX: "FIX"}
+    found, group = [], None
+    for c in setup_check.run():
+        if c.group != group:
+            print(f"\n{c.group}")
+            group = c.group
+        width = min(shutil.get_terminal_size().columns, 110)
+        fill = lambda first, text, width=width: textwrap.fill(  # noqa: E731
+            text, width, initial_indent=first, subsequent_indent=" " * 9, break_long_words=False,
+            break_on_hyphens=False)
+        print(fill(f"  {words[c.state]:<4} ", f"{c.name}: {c.text}"))
+        if c.fix:
+            print(fill("       > ", c.fix), flush=True)
+        found.append(c)
+    print(f"\n{setup_check.summary(found)}")
+    return int(setup_check.offline(found) or any(c.state == setup_check.FIX for c in found))
 
 
 def _connect() -> None:

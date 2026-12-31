@@ -44,7 +44,8 @@ def deliver() -> None:
                            "(laptop_at IS NULL OR (? IS NOT NULL AND telegram_at IS NULL)) ORDER BY id", (since, chat)):
         if not n["laptop_at"]:
             _mark(n["id"], "laptop_at")  # first, so a crash can never cause a loop of pop-ups
-            _laptop(n["title"], n["text"])
+            if problem := popup(n["title"], n["text"]):
+                log.info("%s The message is on the Alerts page.", problem)
         # Turning Telegram on must not send what was saved before.
         if chat and not n["telegram_at"] and n["created_at"] >= _setting("telegram_since"):
             try:
@@ -60,8 +61,10 @@ def _mark(notification_id: int, column: str) -> None:
         db.execute(f"UPDATE notifications SET {column} = ? WHERE id = ?", (database.now(), notification_id))
 
 
-def _laptop(title: str, text: str) -> None:
-    """A pop-up. The words are passed as data, never as part of a script."""
+def popup(title: str, text: str) -> str | None:
+    """Show it on this computer. Returns what went wrong, or None.
+
+    The words are passed as data, never as part of a script."""
     text = text if len(text) < 240 else text[:237] + "…"
     env = {**os.environ, "MI_TITLE": title, "MI_TEXT": text}
     system = platform.system()
@@ -77,12 +80,12 @@ def _laptop(title: str, text: str) -> None:
     else:
         command = ["notify-send", "--app-name=Market Intelligence", "--", title, text]
     if not shutil.which(command[0]):
-        log.info("This computer has no pop-up tool. The message is on the Alerts page.")
-        return
+        return f"This computer has no pop-up tool ({command[0]})."
     try:
         subprocess.run(command, env=env, timeout=30, capture_output=True, check=True)
     except (OSError, subprocess.SubprocessError) as e:
-        log.warning("Could not show a pop-up: %s", type(e).__name__)
+        return f"The pop-up could not be shown ({type(e).__name__})."
+    return None
 
 
 # --- Telegram: off until the user turns it on, because it sends data off the laptop ---
@@ -121,6 +124,11 @@ def _call(token: str, method: str, body: dict) -> dict:
 def send_telegram(text: str, chat: str) -> None:
     _call(_token(), "sendMessage", {
         "chat_id": chat, "text": text[:4000], "link_preview_options": {"is_disabled": True}})
+
+
+def telegram_works(chat: str) -> None:
+    """Raises TelegramError if the bot cannot see the chat. Sends no message."""
+    _call(_token(), "getChat", {"chat_id": chat})
 
 
 def telegram_on(token: str, code: str) -> str:

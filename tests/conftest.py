@@ -23,7 +23,7 @@ def isolated(tmp_path, monkeypatch):
         return real(url, **_)
     real = httpx.get
     monkeypatch.setattr(httpx, "get", offline)
-    monkeypatch.setattr("engine.notify._laptop", lambda *_: None)
+    monkeypatch.setattr("engine.notify.popup", lambda *_: None)
     saved = {}  # a pretend password store, so tests never touch the real one
     monkeypatch.setattr(keyring, "get_password", lambda service, name: saved.get((service, name)))
     monkeypatch.setattr(keyring, "set_password", lambda service, name, word: saved.update({(service, name): word}))
