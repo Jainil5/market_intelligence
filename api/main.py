@@ -35,6 +35,7 @@ from engine import (
     leaks,
     market,
     notify,
+    outside,
     portfolio,
     redflags,
     report,
@@ -215,6 +216,12 @@ def test_a_rule_everywhere(code: Literal["IN", "US"], body: RuleTest):
 def get_dividends(symbol: str):
     market.actions_since({database.instrument(symbol)["symbol"]: market.days_ago(market.HISTORY_DAYS)})
     return {"symbol": symbol.upper(), "dividends": market.dividends(symbol)}
+
+
+@app.get("/economy", tags=["markets"])
+def economy():
+    """The rupee, oil, US interest and other numbers outside companies, and the odds on central bank decisions."""
+    return outside.economy()
 
 
 @app.get("/research/{symbol}", tags=["markets"])

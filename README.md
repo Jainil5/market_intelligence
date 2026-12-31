@@ -50,6 +50,7 @@ mi pipeline            # Spark: check old forecasts, retrain if needed, make new
 | Money leaks | What your mutual funds cost without being noticed, in rupees |
 | Portfolio | Shares, crypto and mutual funds in one total, a check-up of how your money is spread, return against the Nifty 50, dividends, capital gains for tax, trades, adding and importing |
 | Stock | Chart, why it moved, company numbers, research (both sides of a company), dividends, news, forecast |
+| Economy | The rupee, oil, US interest and other outside numbers, and the odds on what central banks do next |
 | Compare | Up to five stocks, indices or coins on one chart, and whether they move together |
 | Screener | Stocks that match your filters |
 | News | Headlines and filings, filtered by what you own, what you watch or market |
@@ -178,6 +179,7 @@ The Research tab on the Stock page puts the facts on two sides, for the company 
 - the company next to others of its sector and size
 - how fast its cash must grow for today's price to make sense, with numbers you can change
 - how far and how suddenly the price has fallen
+- what people say on StockTwits and bet on Polymarket, kept apart from both sides
 - your own reason for owning it, and what the reports have said since you bought
 - what is new since the last day you looked
 

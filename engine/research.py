@@ -10,7 +10,7 @@ from dataclasses import asdict, dataclass
 from datetime import UTC, date, datetime, timedelta
 from statistics import mean, median
 
-from engine import config, database, market, portfolio, redflags, screener
+from engine import config, database, market, outside, portfolio, redflags, screener
 from engine.text import money, moved
 
 FOR, AGAINST = "for", "against"
@@ -388,7 +388,8 @@ def build(symbol: str, today: date | None = None, remember: bool = False) -> dic
     found = {"symbol": symbol, "name": info["name"], "currency": info["currency"], "sector": info["sector"],
              "day": today.isoformat(), "report": report, "results": results(facts), "peers": peers(symbol, table),
              "risk": risk(symbol, info["market"]),
-             "one_time": one_time(info, facts), "price_assumes": price_assumes(info, facts, me and me["market_cap"])}
+             "outside": outside.about(symbol), "one_time": one_time(info, facts),
+             "price_assumes": price_assumes(info, facts, me and me["market_cap"])}
     points = [*_flag_points(symbol, today), *_company_points(info, facts, found), *_peer_points(found["peers"]),
               *_price_points(symbol, found["risk"])]
     if me and (me["dividend_yield_pct"] or 0) >= 3:

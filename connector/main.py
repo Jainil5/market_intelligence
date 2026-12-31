@@ -25,6 +25,7 @@ from engine import (
     indicators,
     leaks,
     market,
+    outside,
     portfolio,
     redflags,
     research,
@@ -104,6 +105,13 @@ def get_company_research(symbol: Symbol):
     found = research.build(symbol)
     mine = ("reason", "since_bought", "since_last")  # the user's own words and trades stay private
     return market.plain({k: v for k, v in found.items() if k not in mine})
+
+
+@tool
+def get_economy():
+    """The rupee, oil, US interest, VIX, gold and the dollar now, a month and a year ago, and the odds people who bet
+    give to central bank decisions and a US recession. Odds are what a crowd expects, not a forecast by this app."""
+    return outside.economy()
 
 
 @tool
@@ -266,9 +274,9 @@ def get_monthly_review(month: Annotated[str | None, Field(
     return market.plain({**found, "summary": monthly.verdict(found)})
 
 
-TOOLS = [search_instruments, get_quote, get_price_history, get_calendar, research_stock, get_company_research,
-         why_did_it_move, backtest_rule, get_unusual_moves, get_red_flags, get_market, scan_market, get_news,
-         get_forecast, get_data_status]
+TOOLS = [get_economy, search_instruments, get_quote, get_price_history, get_calendar, research_stock,
+         get_company_research, why_did_it_move, backtest_rule, get_unusual_moves, get_red_flags, get_market,
+         scan_market, get_news, get_forecast, get_data_status]
 
 
 @tool

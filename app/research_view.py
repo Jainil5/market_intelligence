@@ -5,7 +5,7 @@ import time
 import streamlit as st
 
 from app import ui
-from engine import portfolio, report, research
+from engine import outside, portfolio, report, research
 from engine.text import money
 from leo import debate
 
@@ -128,6 +128,23 @@ def _risk(r: dict) -> None:
                  help="How much it usually moves when the whole market moves by 1%.")
 
 
+def _outside(r: dict) -> None:
+    around = r["outside"]
+    mood = around["mood"]
+    if not mood and not around["bets"] and not around["problems"]:
+        return
+    st.subheader("What people say and bet")
+    if line := outside.mood_line(mood):
+        st.write(line)
+    elif mood:
+        st.write("Too few people on StockTwits said in the past week whether they expect the price to rise or fall.")
+    for b in around["bets"]:
+        st.markdown(ui.text(outside.bet_line(b)))
+    for problem in around["problems"]:
+        st.caption(ui.text(problem) + ".")
+    st.caption("This is background, so it is on neither side. A crowd that agrees is often wrong.")
+
+
 def _reason(r: dict) -> None:
     held = any(p["symbol"] == r["symbol"] and p["quantity"] for p in portfolio.positions())
     st.subheader("Why you own it" if held else "What makes it interesting to you")
@@ -174,6 +191,7 @@ def draw(symbol: str) -> None:
     _peers(r)
     _price(r)
     _risk(r)
+    _outside(r)
     _reason(r)
     if r["missing"]:
         st.caption("Not covered: " + ui.nice_days("; ".join(r["missing"])) + ".")

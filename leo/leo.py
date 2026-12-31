@@ -18,6 +18,7 @@ from engine import (
     funds,
     leaks,
     market,
+    outside,
     portfolio,
     redflags,
     returns,
@@ -384,7 +385,22 @@ def both_sides(symbol: str) -> dict:
                                                 "Download prices and company numbers on the Data page.")
 
 
+def the_economy() -> dict:
+    """The rupee, oil, interest and the odds on central banks."""
+    found, facts = outside.economy(), []
+    for n in found["numbers"]:
+        ago = "" if n["month"] is None else f", against {outside.show(n, n['month'])} a month before"
+        facts.append(Evidence("market", f"{n['name']}: {outside.show(n, n['now'])}{ago}. {n['meaning']}",
+                              "Yahoo Finance", n["date"]))
+    facts += [Evidence("odds", outside.bet_line(b), "Polymarket", b["at"]) for b in found["bets"]]
+    return _answer("How are the rupee, oil and interest doing, and what is expected of central banks?", facts,
+                   length="four or five", empty="I could not fetch any figures about the economy.")
+
+
 # --- Chat ---
+
+_ECONOMY = re.compile(r"\b(?:economy|rupee|oil prices?|crude|interest rates?|inflation|recession|rbi|fed|repo|vix)\b",
+                      re.I)
 
 _SIDES = re.compile(r"\b(?:for and against|pros and cons|bull\w*|bear\w*|strengths?|weakness\w*|both sides|research|"
                     r"good company|should i (?:buy|sell|keep|hold)|worth (?:buying|it)|risks?)\b", re.I)
@@ -467,6 +483,8 @@ def ask(question: str, symbol: str | None = None) -> dict:
     elif not stocks and _UNUSUAL.search(question):
         codes = [c for c in markets if c in detective.MARKETS] or list(detective.MARKETS)
         used, result = ["research", "news"], unusual_moves(codes)
+    elif not stocks and not _MINE.search(question) and _ECONOMY.search(question):
+        used, result = ["research"], the_economy()
     elif stocks:
         used, evidence = ["data", "news"], []
         if len(stocks) == 1 and _WHY.search(question) and not _FORECAST.search(question):

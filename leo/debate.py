@@ -4,7 +4,7 @@ One side speaks for the company and one against it. Each answers the other, and 
 open. Nobody wins: a verdict would be advice. A turn that fails the checks is left out.
 """
 
-from engine import research
+from engine import outside, research
 from engine.evidence import Evidence, as_dicts, number
 from leo import checks, client, prompts
 from leo.agents import DataAgent, NewsAgent
@@ -39,6 +39,10 @@ def evidence(found: dict) -> list[Evidence]:
             "fundamental", f"Today's price fits cash flow that grows {assumes['growth_pct']:.0f}% a year for "
             f"{assumes['years']} years, for an owner who wants {assumes['wanted_pct']:.0f}% a year.",
             "Calculated from the price and company reports", found["day"], symbol=symbol))
+    around = found["outside"]
+    if line := outside.mood_line(around["mood"]):
+        items.append(Evidence("mood", line, "StockTwits", found["day"], symbol=symbol))
+    items += [Evidence("odds", outside.bet_line(b), "Polymarket", found["day"], symbol=symbol) for b in around["bets"]]
     return number([*items, *DataAgent().chart(symbol)[:3], *NewsAgent().recent([symbol], days=30, limit=5)])
 
 
