@@ -6,16 +6,10 @@ import streamlit as st
 
 from app import ui
 from engine import outside, portfolio, report, research
-from engine.text import money
 from leo import debate
 
 TOPIC = {"profit_margin_pct": "Profit margin", "return_on_equity_pct": "Return on equity",
          "revenue_growth_pct": "Revenue growth"}
-
-
-def _big(value: float, currency: str) -> str:
-    size, word = (1e7, "crore") if currency == "INR" else (1e9, "billion")
-    return f"{money(value / size, currency, 0 if abs(value / size) >= 100 else 1)} {word}"
 
 
 def _side(title: str, points: list[dict], empty: str) -> None:
@@ -67,9 +61,10 @@ def _results(r: dict) -> None:
         for what in ("revenue", "profit"):
             if (found := r["results"].get(name)) and (c := found[what]):
                 rows.append({"Period": f"{label} {ui.day(found['end'])}", "What": "Revenue" if what == "revenue" else
-                             "Net profit", "Now": _big(c["now"], r["currency"]),
-                             "A year before": _big(c["before"], r["currency"]), "Change": c["change_pct"]})
+                             "Net profit", "Now": research.big(c["now"], r["currency"]),
+                             "A year before": research.big(c["before"], r["currency"]), "Change": c["change_pct"]})
     ui.table(rows, {"Change": "change"}, key="research-results")
+    st.caption("The Results tab, under Research at the top, has the whole report.")
 
 
 def _peers(r: dict) -> None:
@@ -77,7 +72,7 @@ def _peers(r: dict) -> None:
         return
     st.subheader("Next to similar companies")
     line = lambda name, c: {  # noqa: E731
-        "Name": name, "Market value": _big(c["market_cap"], r["currency"]) if c.get("market_cap") else "–",
+        "Name": name, "Market value": research.big(c["market_cap"], r["currency"]) if c.get("market_cap") else "–",
         "PE": c["pe_ratio"], "Price to book": c["price_to_book"], "Profit margin": c["profit_margin_pct"],
         "Return on equity": c["return_on_equity_pct"], "Revenue growth": c["revenue_growth_pct"],
         "1 year": c["change_1y_pct"]}
@@ -106,9 +101,10 @@ def _price(r: dict) -> None:
     c.metric(f"Cash flow must grow, each year for {usual['years']} years",
              "Outside -50% to 100%" if growth is None else f"{growth:.0f}%")
     past = usual["past_growth_pct"]
-    st.caption(ui.text(f"It starts from {_big(usual['cash'], r['currency'])} a year, the average free cash flow of the "
-                       "last three years. " + (f"For comparison, revenue changed by {past:+.0f}% a year over the last "
-                                               f"{usual['past_years']} years. " if past is not None else "")
+    st.caption(ui.text(f"It starts from {research.big(usual['cash'], r['currency'])} a year, the average free cash "
+                       "flow of the last three years. "
+                       + (f"For comparison, revenue changed by {past:+.0f}% a year over the last "
+                          f"{usual['past_years']} years. " if past is not None else "")
                        + "This turns the price into a question about the future. It is not a value for the share, and "
                          "a small change in either box moves it a lot."))
 
@@ -157,9 +153,10 @@ def _reason(r: dict) -> None:
             st.session_state.pop("research", None)
             st.rerun()
     if b := r["since_bought"]:
+        big = lambda v: research.big(v, r["currency"])  # noqa: E731
         for c in b["changes"]:
-            st.markdown(ui.text(f"- {c['what']}: {_big(c['then'], r['currency'])} in the last report before you first "
-                                f"bought ({ui.day(c['then_end'])}), {_big(c['now'], r['currency'])} now "
+            st.markdown(ui.text(f"- {c['what']}: {big(c['then'])} in the last report before you first "
+                                f"bought ({ui.day(c['then_end'])}), {big(c['now'])} now "
                                 f"({ui.day(c['now_end'])})."))
     if r["reason"]:
         st.markdown("Three questions to test it:\n"
@@ -196,7 +193,7 @@ def draw(symbol: str) -> None:
     if r["missing"]:
         st.caption("Not covered: " + ui.nice_days("; ".join(r["missing"])) + ".")
     with st.expander("How this is worked out"):
-        st.markdown("\n".join(f"- {n}" for n in r["notes"]))
+        st.markdown("\n".join(f"- {n}" for n in map(ui.nice_days, r["notes"])))
     said = st.session_state.get("debate")
     turns = said[1]["turns"] if said and said[0][1] == r["symbol"] else []
     st.download_button("Save as a page", lambda: report.research_html(r, turns), f"{r['symbol']}-{r['day']}.html",

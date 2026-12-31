@@ -78,6 +78,10 @@ CREATE TABLE IF NOT EXISTS fund_entries (  -- no date means bought before the st
   kind TEXT NOT NULL, units TEXT NOT NULL, amount TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS outside (  -- the economy, odds and mood, asked for at most once an hour
   key TEXT PRIMARY KEY, value TEXT NOT NULL, at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS filed_results (  -- a quarter as the company filed it; the earlier quarters of its year too
+  symbol TEXT NOT NULL REFERENCES instruments(symbol), period_end TEXT NOT NULL, consolidated INTEGER NOT NULL,
+  revenue REAL, profit REAL, one_time REAL, before_revenue REAL, before_profit REAL, filed_at TEXT NOT NULL,
+  url TEXT NOT NULL, PRIMARY KEY (symbol, period_end, consolidated));
 CREATE TABLE IF NOT EXISTS reasons (  -- why the user owns or watches something, in their words
   symbol TEXT PRIMARY KEY REFERENCES instruments(symbol), text TEXT NOT NULL, at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS research_seen (  -- the points on the Research tab, to show what is new the next time

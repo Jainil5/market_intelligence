@@ -29,6 +29,7 @@ from engine import (
     portfolio,
     redflags,
     research,
+    results_day,
     returns,
     screener,
     taxwatch,
@@ -105,6 +106,17 @@ def get_company_research(symbol: Symbol):
     found = research.build(symbol)
     mine = ("reason", "since_bought", "since_last")  # the user's own words and trades stay private
     return market.plain({k: v for k, v in found.items() if k not in mine})
+
+
+@tool
+def get_results(symbol: Symbol):
+    """The newest quarterly results of one company: revenue, profit and margin against a year and a quarter before,
+    one-time items, the share price after they came out, and which points for and against the company they changed.
+    Keep to its notes on what is worked out or missing."""
+    found = results_day.build(symbol)
+    if not found:
+        raise ToolError(f"No quarterly figures for {symbol.upper()} yet")
+    return {k: v for k, v in found.items() if k != "reason"}  # the user's own words stay private
 
 
 @tool
@@ -274,7 +286,7 @@ def get_monthly_review(month: Annotated[str | None, Field(
     return market.plain({**found, "summary": monthly.verdict(found)})
 
 
-TOOLS = [get_economy, search_instruments, get_quote, get_price_history, get_calendar, research_stock,
+TOOLS = [get_economy, get_results, search_instruments, get_quote, get_price_history, get_calendar, research_stock,
          get_company_research, why_did_it_move, backtest_rule, get_unusual_moves, get_red_flags, get_market,
          scan_market, get_news, get_forecast, get_data_status]
 

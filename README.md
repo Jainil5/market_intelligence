@@ -50,6 +50,7 @@ mi pipeline            # Spark: check old forecasts, retrain if needed, make new
 | Money leaks | What your mutual funds cost without being noticed, in rupees |
 | Portfolio | Shares, crypto and mutual funds in one total, a check-up of how your money is spread, return against the Nifty 50, dividends, capital gains for tax, trades, adding and importing |
 | Stock | Chart, why it moved, company numbers, research (both sides of a company), dividends, news, forecast |
+| Results | The newest quarterly results of what you own or watch, what they changed, and how the share price took them |
 | Economy | The rupee, oil, US interest and other outside numbers, and the odds on what central banks do next |
 | Compare | Up to five stocks, indices or coins on one chart, and whether they move together |
 | Screener | Stocks that match your filters |
@@ -120,6 +121,7 @@ itself, so nothing needs to be left running. It then has these tools, all read-o
 | `search_instruments` | Symbols by name |
 | `backtest_rule` | How a simple rule would have done on past prices |
 | `get_unusual_moves` | Stocks that moved far more than usual, and the filings and news around that time |
+| `get_results` | The newest quarterly results of a company and what they changed |
 | `get_company_research` | Facts for and against a company, similar companies, what the price assumes, risks |
 | `get_red_flags` | Warning signs in the titles of company notices |
 | `get_calendar` | Results, dividends, bonuses and splits that are coming up |
@@ -189,6 +191,18 @@ winner, because this app does not say what to buy or sell.
 
 The way of working, with analysts who gather facts and two sides who argue, comes from
 [TradingAgents](https://github.com/TauricResearch/TradingAgents) by Tauric Research. The code here is our own.
+
+### Results day
+
+The Results tab has a report for each company you own or watch. When new results come out, you get a message.
+
+- For Indian companies, the figures come from the data file each company files with NSE. NSE's list only holds the newest
+  20 filings, so the background worker reads it every five minutes on a day your company gives results. If it still
+  misses one, the figures come from Yahoo, usually some days later.
+- Yahoo lacks a quarter for many Indian companies. That quarter is worked out as the whole year less the other three,
+  and the report says so.
+- A company's own filing is only compared with Yahoo's older numbers when both agree on an earlier period.
+- US figures come from Yahoo. The day comes from SEC EDGAR.
 
 ### Money leaks
 

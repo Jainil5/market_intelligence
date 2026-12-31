@@ -92,7 +92,7 @@ def match(text: str, listed: tuple[tuple[str, str], ...] | None = None) -> set[s
     return {names[m.group()] for m in pattern.finditer(text)} - {None}
 
 
-def _company_key(name: str) -> str:
+def company_key(name: str) -> str:
     """The same for "Dr. Reddy's Laboratories Ltd." and "Dr.Reddy's Laboratories Ltd"."""
     return re.sub(r"[^a-z0-9]", "", _short(name.strip().rstrip(".")).lower().replace("&", "and"))
 
@@ -101,7 +101,7 @@ def filed_by(about: str, companies: dict[str, str]) -> set[str]:
     """The company a BSE filing belongs to. The whole name must agree: NTPC Green Energy is not NTPC."""
     name = re.sub(r"\s*\(\d+\)\s*$", "", about)
     name = re.sub(r"^Listing of .*? of ", "", name)
-    return {companies[key]} if (key := _company_key(name)) in companies else set()
+    return {companies[key]} if (key := company_key(name)) in companies else set()
 
 
 def _when(entry) -> datetime | None:
@@ -140,7 +140,7 @@ def save(items: list[Item]) -> int:
     """Save new items. BSE publishes thousands of filings a day, so only those for listed instruments are kept."""
     new = 0
     listed = _listed()
-    indian = {_company_key(r["name"]): r["symbol"] for r in database.rows(
+    indian = {company_key(r["name"]): r["symbol"] for r in database.rows(
         "SELECT symbol, name FROM tracked WHERE market = 'IN' AND sector != 'Index'")}
     matched = [(item, set(item.symbols) or (match(item.title, listed) if item.kind == "news"
                                             else filed_by(item.about or item.title, indian))) for item in items]
@@ -158,7 +158,7 @@ def save(items: list[Item]) -> int:
 
 def drop_wrong_links() -> int:
     """Early versions linked some BSE filings to a sister company. Returns how many such links were removed."""
-    companies = {_company_key(r["name"]): r["symbol"] for r in database.rows(
+    companies = {company_key(r["name"]): r["symbol"] for r in database.rows(
         "SELECT symbol, name FROM instruments WHERE market = 'IN'")}
     saved = database.rows("SELECT l.news_id, l.symbol, n.title FROM news_links l JOIN news_items n ON n.id = l.news_id "
                           "WHERE n.source LIKE 'BSE %'")

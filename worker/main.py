@@ -3,6 +3,7 @@
 Alerts are checked every minute. Prices and news stay fresh, and once a day the model's old forecasts are
 checked and new ones are made. The morning brief comes at 08:00 and the weekly report on Saturday at 09:00.
 Unusual moves in the user's stocks are reported after 19:10, and those in the US in the morning.
+New quarterly results are told the day they come out.
 A reminder of tomorrow's results and dividends comes at 20:00. If the user asked for one message a day, the last two
 become one evening message about what needs a look. A serious red flag is always told at once.
 The review of last month comes on the 1st. What the user entered is backed up at 21:10.
@@ -29,6 +30,7 @@ from engine import (
     notify,
     portfolio,
     redflags,
+    results_day,
 )
 from leo import briefs, detective, worry
 from sources import news
@@ -52,9 +54,24 @@ def news_job() -> None:
         new, failures = news.refresh()
         failures += events.refresh()
         redflags.warn()
+        failures += results_day.refresh()
+        _tell_results()
         return [f"{new} new items", *failures]
     _logged("news", work)
     notify.deliver()
+
+
+def _tell_results() -> None:
+    if not worry.one_message():  # then they are in the evening message
+        results_day.tell()
+
+
+def results_job() -> None:
+    """NSE's list of results is short, so on a day that matters it is read every five minutes."""
+    if results_day.due():
+        _logged("results", results_day.refresh)
+        _tell_results()
+        notify.deliver()
 
 
 def daily_job() -> None:
@@ -138,6 +155,7 @@ def main() -> None:
     scheduler = BlockingScheduler(
         timezone="Asia/Kolkata", job_defaults={"coalesce": True, "max_instances": 1, "misfire_grace_time": 6 * 3600})
     scheduler.add_job(news_job, "interval", minutes=30)
+    scheduler.add_job(results_job, "interval", minutes=5)
     # 06:30 in India: the Indian, US and crypto (UTC) days are all finished by then.
     scheduler.add_job(daily_job, "cron", hour=6, minute=30)
     scheduler.add_job(evening_job, "cron", hour=19, minute=10)

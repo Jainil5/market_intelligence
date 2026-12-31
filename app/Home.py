@@ -37,6 +37,7 @@ st.navigation({
         st.Page("screens/backtest_page.py", title="Backtest", icon=":material/history:", url_path="backtest"),
         st.Page("screens/replay_page.py", title="Replay", icon=":material/replay:", url_path="replay"),
         st.Page("screens/economy_page.py", title="Economy", icon=":material/public:", url_path="economy"),
+        st.Page("screens/results_page.py", title="Results", icon=":material/receipt_long:", url_path="results"),
         st.Page("screens/calendar_page.py", title="Calendar", icon=":material/calendar_month:", url_path="calendar"),
         st.Page("screens/forecasts_page.py", title="Forecasts", icon=":material/query_stats:", url_path="forecasts"),
     ],

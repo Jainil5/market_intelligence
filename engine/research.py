@@ -10,7 +10,7 @@ from dataclasses import asdict, dataclass
 from datetime import UTC, date, datetime, timedelta
 from statistics import mean, median
 
-from engine import config, database, market, outside, portfolio, redflags, screener
+from engine import config, database, filings, market, outside, portfolio, redflags, screener
 from engine.text import money, moved
 
 FOR, AGAINST = "for", "against"
@@ -49,7 +49,24 @@ def _series(symbol: str) -> dict[str, list[tuple[str, float]]]:
     return found
 
 
-def _year_before(points: list[tuple[str, float]], end: str) -> float | None:
+def facts(symbol: str) -> tuple[dict[str, list[tuple[str, float]]], set[str], dict | None]:
+    """(numbers from its reports with the gaps in the quarters filled, the quarters that were worked out, a newer filing
+    that cannot be compared with them)."""
+    known = _series(symbol)
+    quarters, worked_out, alone = filings.quarters(symbol, known)
+    return {**known, **quarters}, worked_out, alone
+
+
+def big(value: float, currency: str) -> str:
+    size, unit = (1e7, "crore") if currency == "INR" else (1e9, "billion")
+    return f"{money(value / size, currency, 0 if abs(value / size) >= 100 else 1)} {unit}"
+
+
+def _apart(end: str, later: str) -> int:
+    return (date.fromisoformat(later) - date.fromisoformat(end)).days
+
+
+def year_before(points: list[tuple[str, float]], end: str) -> float | None:
     day = date.fromisoformat(end)
     return next((v for e, v in points if 350 <= (day - date.fromisoformat(e)).days <= 380), None)
 
@@ -59,7 +76,7 @@ def _change(points: list[tuple[str, float]]) -> tuple[str, float, float, float |
     if not points:
         return None
     end, value = points[-1]
-    before = _year_before(points, end)
+    before = year_before(points, end)
     if before is None:
         return None
     return end, value, before, (value / before - 1) * 100 if before > 0 else None
@@ -210,12 +227,11 @@ def price_assumes(info: dict, facts: dict, market_cap: float | None, wanted: flo
                           for w in (wanted - 2, wanted, wanted + 2) if w > after]}
 
 
-def _company_points(info: dict, facts: dict, found: dict) -> list[Point]:
+def company_points(info: dict, facts: dict, found: dict) -> list[Point]:
     points, currency = [], info["currency"]
     add = lambda *a, **k: points.append(Point(*a, **k))  # noqa: E731
     yahoo = "Yahoo Finance, company reports"
-    size, unit = (1e7, "crore") if currency == "INR" else (1e9, "billion")
-    big = lambda v: f"{money(v / size, currency, 0 if abs(v / size) >= 100 else 1)} {unit}"  # noqa: E731
+    in_words = lambda v: big(v, currency)  # noqa: E731
     for name, label in (("quarter", "in the quarter to"), ("year", "in the year to")):
         if not (r := found["results"].get(name)):
             continue
@@ -225,21 +241,21 @@ def _company_points(info: dict, facts: dict, found: dict) -> list[Point]:
             end, now, before, change = r["end"], c["now"], c["before"], c["change_pct"]
             word = "Net profit" if what == "profit" else "Revenue"
             if now < 0 and what == "profit":
-                add(f"{name}_profit", AGAINST, f"It made a loss of {big(-now)} {label} {end}"
-                    + (f", after a profit of {big(before)} a year before." if before > 0 else
-                       f". A year before, the loss was {big(-before)}."), yahoo, end, weight=3)
+                add(f"{name}_profit", AGAINST, f"It made a loss of {in_words(-now)} {label} {end}"
+                    + (f", after a profit of {in_words(before)} a year before." if before > 0 else
+                       f". A year before, the loss was {in_words(-before)}."), yahoo, end, weight=3)
             elif before < 0 and what == "profit":
-                add(f"{name}_profit", FOR, f"It made a profit of {big(now)} {label} {end}, after a loss of "
-                    f"{big(-before)} a year before.", yahoo, end, weight=3)
+                add(f"{name}_profit", FOR, f"It made a profit of {in_words(now)} {label} {end}, after a loss of "
+                    f"{in_words(-before)} a year before.", yahoo, end, weight=3)
             elif change is not None and abs(change) >= 10:
                 add(f"{name}_{what}", FOR if change > 0 else AGAINST, f"{word} {moved(change)} {label} {end}, to "
-                    f"{big(now)}.", yahoo, end, weight=weight)
+                    f"{in_words(now)}.", yahoo, end, weight=weight)
     if (g := _growth(facts.get("revenue", []))) and (g[0] >= 10 or g[0] <= 0):
         end = facts["revenue"][-1][0]
         add("growth", FOR if g[0] > 0 else AGAINST, f"Revenue {'grew' if g[0] > 0 else 'shrank'} {abs(g[0]):.0f}% a "
             f"year over the {g[1]} years to {end}.", yahoo, end, weight=2)
     if info["sector"] != FINANCE:
-        points += _cash_and_debt(facts, yahoo, big)
+        points += _cash_and_debt(facts, yahoo, in_words)
     return points
 
 
@@ -379,18 +395,18 @@ def build(symbol: str, today: date | None = None, remember: bool = False) -> dic
         raise ValueError(f"{info['name']} is not a company, so there is no company research for it")
     symbol, today = info["symbol"], today or datetime.now(UTC).date()
     market.fundamentals(symbol)  # fetches them if they are a day old
-    facts = _series(symbol)
+    known, worked_out, _ = facts(symbol)
     table = screener.table(info["market"])
     me = next((r for r in table if r["symbol"] == symbol), None)
     report = me and me["report"]
     if not report:  # too old to say anything about the company now
-        facts = {}
+        known = {}
     found = {"symbol": symbol, "name": info["name"], "currency": info["currency"], "sector": info["sector"],
-             "day": today.isoformat(), "report": report, "results": results(facts), "peers": peers(symbol, table),
+             "day": today.isoformat(), "report": report, "results": results(known), "peers": peers(symbol, table),
              "risk": risk(symbol, info["market"]),
-             "outside": outside.about(symbol), "one_time": one_time(info, facts),
-             "price_assumes": price_assumes(info, facts, me and me["market_cap"])}
-    points = [*_flag_points(symbol, today), *_company_points(info, facts, found), *_peer_points(found["peers"]),
+             "outside": outside.about(symbol), "one_time": one_time(info, known),
+             "price_assumes": price_assumes(info, known, me and me["market_cap"])}
+    points = [*_flag_points(symbol, today), *company_points(info, known, found), *_peer_points(found["peers"]),
               *_price_points(symbol, found["risk"])]
     if me and (me["dividend_yield_pct"] or 0) >= 3:
         points.append(Point("dividend", FOR, f"It paid {me['dividend_yield_pct']:.1f}% of its price in dividends over "
@@ -401,13 +417,16 @@ def build(symbol: str, today: date | None = None, remember: bool = False) -> dic
         points.append(Point("one_time", AGAINST, found["one_time"], "Yahoo Finance, company reports", report, weight=3))
     points.sort(key=lambda p: -p.weight)
     missing = []
-    if not facts:
+    if not known:
         missing.append("No yearly report from the past two years is available, or it is in another currency")
     elif "quarter" not in found["results"]:
         missing.append("The newest quarter could not be compared with a year ago")
     elif skipped := found["results"]["quarter"]["skipped"]:
         missing.append(f"The quarter to {skipped}, because its source has no numbers for the same quarter "
                        "a year before")
+    if (q := found["results"].get("quarter")) and any(350 <= _apart(e, q["end"]) <= 380 for e in worked_out):
+        found["notes"] = [f"The quarter a year before the one to {q['end']} is worked out: the whole year less the "
+                          "other three quarters."]
     if not found["peers"]:
         missing.append("There are too few followed companies of its sector to compare with")
     if not found["risk"]:
@@ -415,7 +434,8 @@ def build(symbol: str, today: date | None = None, remember: bool = False) -> dic
     if info["market"] != "IN":
         missing.append("Red flags are looked for in notices on Indian exchanges only")
     return {**found, "for": [asdict(p) for p in points if p.side == FOR],
-            "against": [asdict(p) for p in points if p.side == AGAINST], "missing": missing, "notes": NOTES,
-            "reason": reason(symbol), "since_bought": _since_bought(symbol, facts),
+            "against": [asdict(p) for p in points if p.side == AGAINST], "missing": missing,
+            "notes": [*NOTES, *found.get("notes", [])],
+            "reason": reason(symbol), "since_bought": _since_bought(symbol, known),
             "since_last": _compare_with_last(symbol, points, found["day"]) if remember else None,
             "market": config.MARKETS[info["market"]]}

@@ -67,12 +67,20 @@ def load(through: date | None = None) -> None:
     for symbol, scale in (("RELIANCE", 1e12), ("TCS", 2.4e12), ("AAPL", 3.9e11)):
         end = f"{through.year - 1}-03-31"
         market.save_fundamentals(symbol, [("revenue", end, 1.0 * scale), ("net_income", end, .1 * scale),
-                                          ("shares", end, 6e-4 * scale)], "demo")
+                                          ("shares", end, 6e-4 * scale), *_quarters(through, scale)], "demo")
     _news(through)
     _events()
     _funds(through)
     if not portfolio.transactions():
         _holdings(through)
+
+
+def _quarters(through: date, scale: float) -> list[tuple[str, str, float]]:
+    """Six quarters, the newest one with more revenue and less profit than a year before."""
+    ends = [d.date().isoformat() for d in pd.date_range(end=through - timedelta(days=20), periods=6, freq="QE")]
+    return [row for i, end in enumerate(ends) for row in (
+        ("quarter_revenue", end, scale * (.24 + .01 * i)),
+        ("quarter_profit", end, scale * (.018 if i == 5 else .02 + .002 * i)))]
 
 
 def _holdings(through: date) -> None:
@@ -122,6 +130,8 @@ def _events() -> None:
             ("ITC", 12, "bonus", "Bonus: 1 new for every 2 you hold", None), ("AAPL", 13, "expected",
              "Results, date not announced", None)]
     today = events.today()
+    newest = pd.date_range(end=today - timedelta(days=20), periods=1, freq="QE")[0].date()
+    rows += [(s, (newest - today).days + 20, "results", "Board meeting on results", None) for s in ("RELIANCE", "TCS")]
     with database.connect() as db:
         db.execute("DELETE FROM events")
         db.executemany("INSERT INTO events (symbol,date,kind,what,amount,announced,source,url) "

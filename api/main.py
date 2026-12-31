@@ -40,6 +40,7 @@ from engine import (
     redflags,
     report,
     research,
+    results_day,
     returns,
     screener,
     tax,
@@ -222,6 +223,13 @@ def get_dividends(symbol: str):
 def economy():
     """The rupee, oil, US interest and other numbers outside companies, and the odds on central bank decisions."""
     return outside.economy()
+
+
+@app.get("/results", tags=["markets"])
+def newest_results(symbol: Annotated[list[str] | None, Query(max_length=50)] = None):
+    """The newest quarterly results of the given companies, or of what you own and watch."""
+    wanted = [database.instrument(s)["symbol"] for s in symbol] if symbol else None
+    return {"reports": results_day.recent(wanted), "waiting": results_day.waiting(wanted)}
 
 
 @app.get("/research/{symbol}", tags=["markets"])

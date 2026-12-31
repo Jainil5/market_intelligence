@@ -4,7 +4,7 @@ import json
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 
-from engine import checkup, database, events, funds, market, notify, portfolio, redflags, taxwatch
+from engine import checkup, database, events, funds, market, notify, portfolio, redflags, results_day, taxwatch
 from engine.text import money, moved
 from leo import detective, mywhy
 
@@ -66,6 +66,12 @@ def build(today: date | None = None) -> dict:
             serious or share.get(f["symbol"], 0) >= LARGE_PCT, "common, and a small part of your "
             + funds.shares_or_money())
 
+    for r in results_day.fresh(events.mine(), today):
+        put({"kind": "results", "key": results_day.key(r), "symbol": r["symbol"],
+             "title": f"{r['name']} gave its results", "text": results_day.summary(r), "source": r["source"],
+             "url": r["url"] or r["announced"]["url"],
+             "amount": total * share[r["symbol"]] / 100 if r["symbol"] in share else None}, True)
+
     old = mywhy.is_old(why, today)
     unusual = {c["symbol"]: c for code in detective.MARKETS for c in detective.cases(code)["cases"]
                if c["symbol"] in owned and (today - date.fromisoformat(c["date"])).days <= 4}
@@ -105,7 +111,7 @@ def build(today: date | None = None) -> dict:
                 e["kind"] == "results" and share.get(e["symbol"], 0) >= LARGE_PCT, "a planned date")
 
     # Money at stake is not the same for a tax date and a red flag, so the kind decides first.
-    order = {"flag": 1, "move": 2, "tax": 3, "event": 4, "share": 5}
+    order = {"flag": 1, "results": 2, "move": 3, "tax": 4, "event": 5, "share": 6}
     shown.sort(key=lambda i: (i["level"] != redflags.SERIOUS, order[i["kind"]], -(i["amount"] or 0)))
     most = max(MOST, sum(i["level"] == redflags.SERIOUS for i in shown))
     for i in shown[most:]:

@@ -21,6 +21,7 @@ from engine import (
     outside,
     portfolio,
     redflags,
+    results_day,
     returns,
     tax,
     taxwatch,
@@ -385,6 +386,32 @@ def both_sides(symbol: str) -> dict:
                                                 "Download prices and company numbers on the Data page.")
 
 
+def results(symbol: str) -> dict:
+    """The newest quarterly results, with the user's own reason next to them."""
+    info = database.instrument(symbol)
+    r, facts = results_day.build(symbol), []
+    if r:
+        day = r["announced"]["day"] if r["announced"] else r["end"]
+        about = lambda text: facts.append(  # noqa: E731
+            Evidence("fundamental", text, r["source"], day, r["url"], r["symbol"]))
+        about(f"{r['name']}, quarter to {r['end']}: {results_day.summary(r)}")
+        if r["margin_pct"]["now"] is not None and r["margin_pct"]["year_before"] is not None:
+            about(f"Its profit margin was {r['margin_pct']['now']:.1f}%, against {r['margin_pct']['year_before']:.1f}% "
+                  "a year before.")
+        if r["one_time"]:
+            about(f"This includes a one-time {'gain' if r['one_time'] > 0 else 'cost'} of "
+                  f"{company_research.big(abs(r['one_time']), r['currency'])} before tax.")
+        for word, points in (("New", (r["changed"] or {}).get("new", [])),
+                             ("No longer true", (r["changed"] or {}).get("gone", []))):
+            for p in points[:4]:
+                about(f"{word}, {p['side']} the company: {p['text']}")
+        if r["reason"]:
+            facts.append(Evidence("portfolio", f"The owner's own reason, which is an opinion: {r['reason']}", "You",
+                                  symbol=r["symbol"]))
+    return _answer(f"What do the newest results of {info['name']} say, and what did they change?", facts,
+                   length="four or five", empty=f"I have no quarterly figures for {info['name']} yet.")
+
+
 def the_economy() -> dict:
     """The rupee, oil, interest and the odds on central banks."""
     found, facts = outside.economy(), []
@@ -402,6 +429,7 @@ def the_economy() -> dict:
 _ECONOMY = re.compile(r"\b(?:economy|rupee|oil prices?|crude|interest rates?|inflation|recession|rbi|fed|repo|vix)\b",
                       re.I)
 
+_RESULTS = re.compile(r"\b(?:results?|earnings|quarter\w*)\b", re.I)
 _SIDES = re.compile(r"\b(?:for and against|pros and cons|bull\w*|bear\w*|strengths?|weakness\w*|both sides|research|"
                     r"good company|should i (?:buy|sell|keep|hold)|worth (?:buying|it)|risks?)\b", re.I)
 
@@ -489,6 +517,9 @@ def ask(question: str, symbol: str | None = None) -> dict:
         used, evidence = ["data", "news"], []
         if len(stocks) == 1 and _WHY.search(question) and not _FORECAST.search(question):
             result = why_moved(stocks[0])
+        elif len(stocks) == 1 and _RESULTS.search(question) and not _FORECAST.search(question) \
+                and results_day.companies(stocks):
+            used, result = ["data", "research"], results(stocks[0])
         elif len(stocks) == 1 and _SIDES.search(question) and not _FORECAST.search(question) \
                 and database.instrument(stocks[0])["market"] != "CRYPTO":
             used, result = ["data", "news", "research"], both_sides(stocks[0])
