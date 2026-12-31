@@ -22,6 +22,7 @@ from engine import (
     events,
     forecasts,
     indicators,
+    leaks,
     market,
     portfolio,
     redflags,
@@ -250,7 +251,15 @@ TOOLS = [search_instruments, get_quote, get_price_history, get_calendar, researc
          get_unusual_moves, get_red_flags, get_market, scan_market, get_news, get_forecast, get_data_status]
 
 
-PRIVATE = [get_portfolio, get_portfolio_checkup, get_what_matters, get_tax_dates, get_monthly_review]
+@tool
+def get_money_leaks():
+    """What the user's mutual funds cost without being noticed: regular plans against direct ones in rupees, the tax a
+    move would bring, funds that do the same job, SIPs. Explain it with its notes; do not say to switch or sell."""
+    found = leaks.build()
+    return market.plain(found) if found else {"note": "No mutual funds have been added on the Money leaks page yet."}
+
+
+PRIVATE = [get_portfolio, get_portfolio_checkup, get_what_matters, get_tax_dates, get_monthly_review, get_money_leaks]
 
 
 def shares_portfolio() -> bool:

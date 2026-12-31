@@ -61,6 +61,19 @@ CREATE TABLE IF NOT EXISTS deals (  -- large trades with the name of who traded,
   symbol TEXT NOT NULL REFERENCES instruments(symbol), date TEXT NOT NULL, who TEXT NOT NULL, side TEXT NOT NULL,
   quantity TEXT NOT NULL, price TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS deals_day ON deals (date, symbol);
+CREATE TABLE IF NOT EXISTS funds (  -- every mutual fund, with its newest price and the growth option of both its plans
+  code TEXT PRIMARY KEY, name TEXT NOT NULL, isin TEXT NOT NULL, isin2 TEXT NOT NULL, house TEXT NOT NULL,
+  kind TEXT NOT NULL, plan TEXT NOT NULL, nav TEXT NOT NULL, date TEXT NOT NULL, regular TEXT, direct TEXT);
+CREATE INDEX IF NOT EXISTS funds_isin ON funds (isin);
+CREATE INDEX IF NOT EXISTS funds_isin2 ON funds (isin2);
+CREATE TABLE IF NOT EXISTS fund_navs (
+  code TEXT NOT NULL, day TEXT NOT NULL, nav TEXT NOT NULL, PRIMARY KEY (code, day)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS fund_holdings (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, isin TEXT NOT NULL, code TEXT NOT NULL,
+  folio TEXT NOT NULL, units TEXT NOT NULL, nav TEXT NOT NULL, nav_date TEXT NOT NULL, source TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS fund_entries (  -- no date means bought before the statement began
+  id INTEGER PRIMARY KEY AUTOINCREMENT, holding INTEGER NOT NULL REFERENCES fund_holdings(id), date TEXT NOT NULL,
+  kind TEXT NOT NULL, units TEXT NOT NULL, amount TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS explanations (
   id INTEGER PRIMARY KEY, symbol TEXT NOT NULL, date TEXT NOT NULL, text TEXT NOT NULL,
   strength TEXT NOT NULL, evidence TEXT NOT NULL, created_at TEXT NOT NULL);

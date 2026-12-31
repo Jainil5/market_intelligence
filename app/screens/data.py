@@ -79,11 +79,12 @@ if copies.open:
         def words(h: dict) -> str:
             some = lambda n, word: f"{n} {word}{'' if n == 1 else 's'}"  # noqa: E731
             return (f"{some(h['trades'], 'trade')} in {some(h['stocks'], 'stock')}, {some(h['alerts'], 'alert')} and "
-                    f"{some(h['watched'], 'watched stock')}")
+                    f"{some(h['watched'], 'watched stock')}"
+                    + (f", and {some(h['funds'], 'fund')}" if h["funds"] else ""))
         files = backup.saved()
-        st.write("A backup holds what you entered: trades, notes, alerts, watched stocks and choices, and the "
-                 "model's past forecasts. Prices and news can be downloaded again, so they are not in it. Neither are "
-                 "your keys.")
+        st.write("A backup holds what you entered: trades, notes, mutual funds, alerts, watched stocks and choices, "
+                 "and the model's past forecasts. Prices and news can be downloaded again, so they are not in it. "
+                 "Neither are your keys.")
         st.markdown(f"**Last backup:** {ui.day(files[0].stem[-10:])}. The worker makes one every day and keeps the "
                     f"last {backup.KEEP_DAYS}, and one for each month." if files else
                     "**There is no backup yet.** The worker makes one every day once you have entered something.")

@@ -16,7 +16,20 @@ from datetime import date, datetime
 
 from apscheduler.schedulers.blocking import BlockingScheduler
 
-from engine import alerts, backup, checkup, config, database, download, events, market, notify, portfolio, redflags
+from engine import (
+    alerts,
+    backup,
+    checkup,
+    config,
+    database,
+    download,
+    events,
+    funds,
+    market,
+    notify,
+    portfolio,
+    redflags,
+)
 from leo import briefs, detective, worry
 from sources import news
 
@@ -47,6 +60,8 @@ def news_job() -> None:
 def daily_job() -> None:
     """Prices and company reports first, then check, retrain if needed, and forecast."""
     _logged("prices", download.run)
+    if funds.holdings():
+        _logged("fund prices", funds.refresh)
     done = subprocess.run([sys.executable, "-m", "pipeline.run", "all"], cwd=config.ROOT,
                           capture_output=True, text=True)
     log.info("pipeline: %s", (done.stdout if done.returncode == 0 else done.stderr[-2000:]).strip())

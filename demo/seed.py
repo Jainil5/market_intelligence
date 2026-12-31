@@ -6,7 +6,7 @@ from datetime import UTC, date, datetime, timedelta
 import numpy as np
 import pandas as pd
 
-from engine import config, database, market, portfolio
+from engine import config, database, funds, market, portfolio
 
 START = date(2023, 1, 2)
 PRICES = {  # rough starting price, daily volatility
@@ -70,6 +70,7 @@ def load(through: date | None = None) -> None:
                                           ("shares", end, 6e-4 * scale)], "demo")
     _news(through)
     _events()
+    _funds(through)
     if not portfolio.transactions():
         _holdings(through)
 
@@ -80,6 +81,34 @@ def _holdings(through: date) -> None:
         bar = prices[prices["date"] <= (through - timedelta(days=days_ago)).isoformat()].iloc[-1]
         portfolio.add(symbol=symbol, type=kind, quantity=quantity, price=bar["close"], date=bar["date"],
                       source="demo", note=note)
+
+
+FUNDS = {"Flexi Cap": 10, "Large Cap": 9}  # kind: how many made-up funds of it exist
+
+
+def _funds(through: date) -> None:
+    """Made-up mutual funds in both plans. The user owns three of them."""
+    days = [d for y in range(through.year - 6, through.year + 1) for d in (date(y, 6, 30), date(y, 12, 31))
+            if d < through]
+    listed, old, code = [], [], 900000
+    for kind, count in FUNDS.items():
+        for n in range(count):
+            name, fee = f"Demo {chr(65 + n)} {kind} Fund", .008 + .001 * (n % 6)
+            growth = .06 if n == 1 else .10 + .004 * n
+            regular, direct = str(code), str(code + 1)
+            for plan, extra, own in (("Regular", 0, regular), ("Direct", fee, direct)):
+                nav = lambda day, extra=extra, growth=growth: str(round(  # noqa: E731
+                    20 * (1 + growth + extra) ** ((day - date(2015, 1, 1)).days / 365.25), 4))
+                listed.append((own, f"{name}, {plan}, Growth", f"INFDEMO{own}", "", f"Demo House {chr(65 + n)}", kind,
+                               plan.lower(), nav(through), through.isoformat(), regular, direct))
+                old += [(own, d.isoformat(), nav(d)) for d in days]
+            code += 2
+    with database.connect() as db:
+        db.executemany("INSERT OR REPLACE INTO funds VALUES (?,?,?,?,?,?,?,?,?,?,?)", listed)
+        db.executemany("INSERT OR REPLACE INTO fund_navs VALUES (?,?,?)", old)
+    if not funds.holdings():
+        for own, units, bought in (("900000", 900, 1500), ("900002", 700, 1100), ("900019", 400, 300)):
+            funds.add(own, units, (through - timedelta(days=bought)).isoformat())
 
 
 def _events() -> None:

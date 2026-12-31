@@ -47,6 +47,7 @@ mi pipeline            # Spark: check old forecasts, retrain if needed, make new
 |---|---|
 | Today | Your profit against the Nifty 50, markets, biggest moves, watchlist, news about what you own |
 | What matters | The few things to look at today, why your money moved, red flags in company notices, tax dates, a monthly review |
+| Money leaks | What your mutual funds cost without being noticed, in rupees |
 | Portfolio | Holdings, a check-up of how your money is spread, return against the Nifty 50, dividends, capital gains for tax, trades, adding and importing |
 | Stock | Chart, why it moved, company numbers, dividends, news, forecast |
 | Compare | Up to five stocks, indices or coins on one chart, and whether they move together |
@@ -126,7 +127,7 @@ itself, so nothing needs to be left running. It then has these tools, all read-o
 | `get_market`, `scan_market` | A whole market: summary, or the stock screener |
 | `get_news`, `get_forecast` | Headlines and filings; model estimates with their track record |
 | `get_data_status` | What is saved and how fresh it is |
-| `get_portfolio`, `get_portfolio_checkup`, `get_what_matters`, `get_tax_dates`, `get_monthly_review` | Your holdings, how they are spread, what needs a look, tax dates and the monthly review. **Off** unless you set `MI_MCP_PORTFOLIO` to `1` |
+| `get_portfolio`, `get_portfolio_checkup`, `get_what_matters`, `get_tax_dates`, `get_monthly_review`, `get_money_leaks` | Your holdings, how they are spread, what needs a look, tax dates, the monthly review and what your mutual funds cost. **Off** unless you set `MI_MCP_PORTFOLIO` to `1` |
 
 What Claude reads is sent to Anthropic. That is why the portfolio is off by default. The connector works with Claude
 on this computer (Claude Desktop and Claude Code), not with claude.ai in a browser.
@@ -166,6 +167,21 @@ the hour. Moves from before you first ran the app can only be checked for the pa
 
 A serious warning about something you own is sent at once. Turn on **One message a day** to get the rest in one evening
 message, and none when there is nothing to say.
+
+### Money leaks
+
+Import your mutual fund statement (CAS) as a PDF, or add a fund by hand. The report shows:
+
+- **Regular plans:** what they cost you more than the direct plans of the same funds, a year and so far. This comes from
+  both plans' real prices, published by AMFI, and not from an estimate of the fee.
+- **Moving:** the tax it would bring today, and how long the saved cost takes to make up for it.
+- **Funds that do the same job,** funds behind the typical one of their kind over three and five years, your SIPs, and
+  small funds you may have forgotten.
+
+A CAS from CAMS covers KFintech's funds too. Ask for **Detailed** and **with zero balance folios**, from before your
+first purchase. Statements from NSDL and CDSL work without the past cost. The PDF, its password, your name and your PAN
+are never saved. Which shares your funds have in common is not checked, because no official source has it in one place.
+The app explains costs. It never says to switch.
 
 ### Portfolio check-up
 
@@ -377,7 +393,7 @@ broker's tax report. It does not work out the tax you owe.
 ## Not built yet
 
 - Angel One sync
-- Mutual funds, and a check of what they cost you. This needs a statement from CAMS or KFintech.
+- Which shares your mutual funds have in common, and mutual funds in the total on the Portfolio page
 - One view for a whole family, bank balances and subscriptions. These need consent and data that a private app cannot get.
 
 ## Development

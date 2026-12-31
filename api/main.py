@@ -17,7 +17,7 @@ from fastapi import BackgroundTasks, Depends, FastAPI, File, Form, HTTPException
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 from pydantic import BaseModel, Field
 
-from brokers import csv_import, tradebook
+from brokers import cas, csv_import, tradebook
 from engine import (
     alerts,
     backtest,
@@ -29,7 +29,9 @@ from engine import (
     download,
     events,
     forecasts,
+    funds,
     indicators,
+    leaks,
     market,
     notify,
     portfolio,
@@ -397,6 +399,62 @@ class ShareChange(BaseModel):
 def tell_share_change(body: ShareChange):
     """Say whether extra shares were a bonus or a split. The questions are in GET /portfolio/tax."""
     tax.answer(body.symbol, body.date, body.kind)
+
+
+class NewFund(BaseModel):
+    code: str = Field(min_length=1, max_length=20, description="AMFI's code, from GET /funds/search")
+    units: str = Field(max_length=30)
+    bought: str = Field("", max_length=10, description="Such as 2024-03-05. Leave it out if you do not know")
+
+
+@app.get("/funds/leaks", tags=["funds"])
+def money_leaks():
+    """What your mutual funds cost without being noticed: regular plans, funds that do the same job, and more."""
+    problems = funds.refresh() if funds.holdings() else []
+    found = leaks.build()
+    if not found:
+        raise HTTPException(404, "There are no mutual funds yet. Send a statement to POST /funds/statement")
+    return market.plain({**found, "problems": problems})
+
+
+@app.get("/funds/leaks.xlsx", tags=["funds"])
+def money_leaks_file():
+    found = leaks.build()
+    if not found:
+        raise HTTPException(404, "There are no mutual funds yet. Send a statement to POST /funds/statement")
+    return Response(leaks.excel(found), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": "attachment; filename=money-leaks.xlsx"})
+
+
+@app.get("/funds/search", tags=["funds"])
+def search_funds(q: Annotated[str, Query(min_length=2, max_length=100)]):
+    funds.refresh()
+    return funds.search(q)
+
+
+@app.post("/funds", status_code=201, tags=["funds"])
+def add_fund(body: NewFund):
+    funds.add(body.code, body.units, body.bought)
+
+
+@app.delete("/funds/{number}", status_code=204, tags=["funds"])
+def remove_fund(number: int):
+    funds.remove(number)
+
+
+@app.post("/funds/statement", tags=["funds"])
+def import_statement(file: Annotated[UploadFile, File(description="CAS PDF from CAMS, KFintech, NSDL or CDSL")],
+                     password: Annotated[str, Form()] = "", dry_run: Annotated[bool, Form()] = True):
+    """Read a fund statement. It is saved only when dry_run is false, and takes the place of the last one."""
+    content = file.file.read(cas.MAX_BYTES + 1)
+    if len(content) > cas.MAX_BYTES:
+        raise HTTPException(413, "The file is too large (limit 15 MB)")
+    found = cas.read(content, password)
+    if not dry_run:
+        funds.save_statement(found)
+    return market.plain({**{k: found[k] for k in ("from", "to", "kind", "doubts")}, "saved": not dry_run, "funds": [
+        {**{k: h[k] for k in ("name", "folio", "units", "nav")}, "entries": len(h["entries"])}
+        for h in found["holdings"]]})
 
 
 @app.post("/portfolio/tradebook", tags=["portfolio"])

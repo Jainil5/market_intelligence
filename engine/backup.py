@@ -22,13 +22,16 @@ TABLES = {
     "watchlist_items": ["watchlist", "symbol"],
     "alerts": ["id", "symbol", "condition", "value", "active", "ready", "created_at", "last_triggered"],
     "settings": ["key", "value"],
+    "fund_holdings": ["id", "name", "isin", "code", "folio", "units", "nav", "nav_date", "source"],
+    "fund_entries": ["id", "holding", "date", "kind", "units", "amount"],
 }
+ADDED_LATER = ("fund_holdings", "fund_entries")  # backups from before these existed can still be read
 # The model's past forecasts cannot be made again. They are added to what is there, never replaced.
 FORECASTS = ["symbol", "kind", "horizon", "as_of", "base_price", "predicted_price", "low", "high", "model_version",
              "created_at", "actual_date", "actual_price", "checked_at"]
 INSTRUMENTS = ["symbol", "name", "market", "currency", "sector", "yahoo"]
 # Only choices of the user. Everything else in this table belongs to this computer or is fetched again.
-SETTINGS = re.compile(r"top|largest_share|largest_share_told|one_message|share_change:.+")
+SETTINGS = re.compile(r"top|largest_share|largest_share_told|one_message|fund_statement|share_change:.+")
 _NAME = re.compile(r"market-intelligence-(\d{4}-\d{2}-\d{2})\.json")
 
 
@@ -54,7 +57,7 @@ def make() -> bytes:
 def _count(tables: dict) -> dict:
     return {"trades": len(tables["transactions"]), "stocks": len({t["symbol"] for t in tables["transactions"]}),
             "alerts": len(tables["alerts"]), "watched": len(tables["watchlist_items"]),
-            "forecasts": len(tables["predictions"])}
+            "funds": len(tables["fund_holdings"]), "forecasts": len(tables["predictions"])}
 
 
 def now() -> dict:
@@ -78,6 +81,8 @@ def read(content: bytes) -> dict:
     if found.get("mode") != config.mode():
         raise BackupError("Demo and real data cannot be mixed: this backup comes from the other one")
     columns = {**TABLES, "predictions": FORECASTS, "instruments": INSTRUMENTS}
+    if isinstance(tables, dict):
+        tables = {**{name: [] for name in ADDED_LATER}, **tables}
     if not isinstance(tables, dict) or tables.keys() != columns.keys():
         raise BackupError("This backup is damaged: a part is missing")
     for name, wanted in columns.items():
@@ -91,6 +96,9 @@ def read(content: bytes) -> dict:
         for t in tables["transactions"]:
             date.fromisoformat(t["date"])
             if not all(Decimal(t[k]).is_finite() and Decimal(t[k]) >= 0 for k in ("quantity", "price")):
+                raise ValueError(t)
+        for t in [*tables["fund_holdings"], *tables["fund_entries"]]:
+            if not Decimal(t["units"]).is_finite():
                 raise ValueError(t)
     except (InvalidOperation, ValueError, TypeError) as e:
         raise BackupError("This backup is damaged: a trade in it cannot be read") from e
@@ -110,6 +118,7 @@ def restore(content: bytes) -> dict:
     try:
         with database.connect() as db:
             put("instruments", INSTRUMENTS, "INSERT OR IGNORE")
+            db.execute("DELETE FROM fund_entries")  # they point at the funds, so they go first
             for name, columns in TABLES.items():
                 if name == "settings":
                     old = [r["key"] for r in db.execute("SELECT key FROM settings") if SETTINGS.fullmatch(r["key"])]

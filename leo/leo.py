@@ -8,7 +8,20 @@ import json
 import re
 from datetime import date
 
-from engine import backtest, checkup, config, database, events, market, portfolio, redflags, returns, tax, taxwatch
+from engine import (
+    backtest,
+    checkup,
+    config,
+    database,
+    events,
+    leaks,
+    market,
+    portfolio,
+    redflags,
+    returns,
+    tax,
+    taxwatch,
+)
 from engine.evidence import Evidence, as_dicts, number
 from engine.text import money, moved
 from leo import checks, client, detective, monthly, mywhy, prompts, worry
@@ -125,6 +138,32 @@ def warning_signs(symbols: list[str], days: int = 90) -> dict:
     return _answer("Are there warning signs in the notices?", facts, length="three or four",
                    empty=f"I found no warning signs in the titles of the {redflags.checked(symbols, days)} notices "
                          f"saved for the past {days} days. A title can leave things out.")
+
+
+def money_leaks() -> dict:
+    """What the user's mutual funds cost without being noticed. It never says to switch."""
+    found = leaks.build()
+    if not found:
+        return _answer("", [], empty="I know of no mutual funds that you own. Import a statement on the Money leaks "
+                                     "page.")
+    inr = lambda amount: money(amount, "INR", 0)  # noqa: E731
+    facts, regular = [], [h for h in found["holdings"] if h["plan"] == "regular"]
+    if regular:
+        facts.append(f"Your regular plans cost about {inr(found['yearly'])} a year more than the direct plans of the "
+                     f"same funds, and {inr(found['so_far'])} more so far.")
+        facts += [f"{h['name']}: {h['yearly_pct']:.2f}% a year, which is {inr(h['yearly'])} on {inr(h['value'])}."
+                  for h in regular[:3]]
+        if (m := found["moving"]) and m["funds"]:
+            facts.append(f"Moving counts as a sale. On all of it, tax today would be about {inr(m['tax'])}.")
+    elif all(h["plan"] in ("direct", "exchange") for h in found["holdings"]):
+        facts.append("None of your mutual funds is in a regular plan, so there is no extra plan cost.")
+    else:
+        facts.append("Your mutual funds could not be compared with a direct plan yet.")
+    facts += [f"You own {len(g['funds'])} funds of the same kind, {g['kind']}, worth {inr(g['value'])}."
+              for g in found["same_kind"][:2]]
+    return _answer("What do my mutual funds cost me?", [
+        Evidence("portfolio", f, "Your funds and AMFI prices", found["prices_from"] or None) for f in facts],
+        length="three or four")
 
 
 def tax_dates() -> dict:
@@ -309,6 +348,7 @@ _RISK = re.compile(r"\b(?:risk\w*|diversif\w*|concentrat\w*|spread|crash\w*|bear
                    r"too much|safe)\b", re.I)
 _WORRY = re.compile(r"\b(?:worr\w*|need\w* (?:a look|my attention)|what matters|anything wrong|look at today)\b", re.I)
 _FLAGS = re.compile(r"\b(?:red flags?|warning signs?|pledge\w*|auditors?)\b", re.I)
+_LEAKS = re.compile(r"\b(?:leak\w*|mutual funds?|regular plans?|direct plans?|expense ratio|sips?)\b", re.I)
 _REVIEW = re.compile(r"\b(?:last|past|previous) month\b|\bmonthly review\b", re.I)
 _TAX_DATES = re.compile(r"\b(?:sav\w+|harvest\w*|dates?|deadlines?|limit|advance|before march)\b",
                         re.I)
@@ -360,6 +400,8 @@ def ask(question: str, symbol: str | None = None) -> dict:
     elif _TEST.search(question) and not _WHY.search(question) and not _MINE.search(question):
         found = next(iter([*stocks, *symbols]), None)
         used, result = ["data"], try_rule(question, found, next((c for c in markets if c in backtest.INDEX), "IN"))
+    elif _LEAKS.search(question) and not stocks:
+        used, result = ["data"], money_leaks()
     elif _FLAGS.search(question):
         used, result = ["news"], warning_signs(stocks or portfolio.owned_symbols())
     elif not stocks and _WORRY.search(question):

@@ -16,7 +16,8 @@ TABS = [("portfolio.py", "portfolio-tab", t) for t in
        ("data.py", "data-tab", t) for t in ("Prices and news", "Backup", "Connections")] + [
        ("backtest_page.py", "backtest-tab", t) for t in ("Summary", "On every stock", "Every trade", "Report")] + [
        ("matters_page.py", "matters-tab", t) for t in
-       ("Look at", "Why it moved", "Red flags", "Tax dates", "Monthly review")]
+       ("Look at", "Why it moved", "Red flags", "Tax dates", "Monthly review")] + [
+       ("leaks_page.py", "leaks-tab", t) for t in ("Cost", "Other findings", "Funds")]
 
 
 @pytest.mark.parametrize("page,key,tab", TABS)
