@@ -94,6 +94,26 @@ def test_a_reason_with_advice_numbers_or_links_is_not_shown():
     assert why("You should buy it") == why("It rose 40%") == why("See www.example.com") == ""
 
 
+def test_the_ai_is_shown_only_what_is_left(tcs):
+    left = {t.name: about for t, about in investigate._left(["TCS", "NIFTY50"], [
+        {"look_up": "results", "about": "TCS"}, {"look_up": "price", "about": "TCS"},
+        {"look_up": "economy", "about": ""},
+        {"look_up": "market", "about": "IN"}])}
+    assert "results" not in left and "economy" not in left  # results exist only for the company
+    assert left["price"] == ["NIFTY50"] and left["both_sides"] == ["TCS"] and left["market"] == ["US", "CRYPTO"]
+
+
+def test_several_at_once_means_the_first_that_is_left():
+    said = '{"look_up": "price", "about": "TCS or INFY", "why": ""}'
+    assert investigate._choice(said, set())[1] == "TCS"
+    assert investigate._choice(said, {("price", "TCS")})[1] == "INFY"
+
+
+def test_one_bad_step_does_not_switch_the_ai_off(tcs, ai):
+    ai("no idea", "no idea", {"look_up": "price", "about": "TCS"}, {"look_up": "done"})
+    assert [s[2] for s in steps(investigate.run("How is TCS doing?"))] == ["rules", "ai"]
+
+
 def test_stopping_at_once_is_not_allowed(tcs, ai):
     ai({"look_up": "done"})
     assert investigate.run("How is TCS doing?")["evidence"]

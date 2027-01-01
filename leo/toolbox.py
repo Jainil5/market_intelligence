@@ -55,7 +55,7 @@ def _named(symbol: str, items: list[Evidence]) -> list[Found]:
     """With the name in front, because an investigation can hold the facts of several stocks."""
     name = database.instrument(symbol)["name"]
     for e in items:
-        e.text = f"{name}. {e.text}"
+        e.text = f"{name.rstrip('.')}. {e.text}"
     return _plain(items)
 
 

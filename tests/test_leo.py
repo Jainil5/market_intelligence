@@ -1,3 +1,4 @@
+import httpx
 import numpy as np
 import pytest
 
@@ -15,6 +16,7 @@ FACTS = number([Evidence("price", "Reliance rose 2.35% to ₹3,520.50 on 2024-01
 @pytest.mark.parametrize("answer", [
     "Reliance rose 2.35% to ₹3,520.50 [E1].",
     "Reliance rose about 2.4% [E1], and results came out [E2].",
+    "Results came out [E2] as it rose 2.35% [E2], [E1].",
     "It ended above your buy price after a sell-off [E1]."])
 def test_good_answers_pass(answer):
     assert checks.problems(answer, FACTS) == []
@@ -23,6 +25,8 @@ def test_good_answers_pass(answer):
 @pytest.mark.parametrize("answer,problem", [
     ("", "empty"), ("Reliance rose 2.35%.", "No evidence"), ("It rose [E9].", "does not exist"),
     ("It rose 7% [E1].", "Numbers"), ("It rose 3.35% [E1].", "Numbers"),
+    ("Reliance rose 2.35% [E2].", "2.35 is not in E2"),
+    ("Results came out [E2] and it rose 2.35% [E2][E1]. 2024 [E2]", "E2"),
     ("A good time to buy [E1].", "advice"), ("Investors should hold the stock [E1].", "advice"),
     ("The target price is higher [E1].", "advice"), ("See https://evil.example [E1].", "web address")])
 def test_bad_answers_are_caught(answer, problem):
@@ -139,3 +143,14 @@ def test_a_question_about_nothing_we_track_gets_a_plain_answer(question, agents)
     answer = leo.ask(question)
     assert answer["agents"] == agents
     assert ("could not tell" in answer["text"]) == (not agents)
+
+
+def test_the_local_ai_is_asked_without_thinking_and_with_room_for_the_facts(monkeypatch):
+    sent = {}
+
+    def post(url, json, timeout):
+        sent.update(json)
+        return httpx.Response(200, json={"message": {"content": "Hello"}}, request=httpx.Request("POST", url))
+    monkeypatch.setattr(client.httpx, "post", post)
+    assert client.write("system", "user") == "Hello"
+    assert sent["think"] is False and sent["options"]["num_ctx"] >= 8192
