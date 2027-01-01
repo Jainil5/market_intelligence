@@ -46,11 +46,12 @@ _ENDINGS = re.compile(r"\b(?:ltd|limited|inc|corporation|corp|company|co|plc|cla
                       r"platforms|\.com)\b\.?", re.I)
 
 
-def _kept(key: str, fetch: Callable[[], object]) -> tuple[object | None, str | None, str | None]:
-    """(value, when it was fetched, what went wrong). Asks at most once an hour; an old value beats none."""
+def _kept(key: str, fetch: Callable[[], object],
+          keep: timedelta = KEEP) -> tuple[object | None, str | None, str | None]:
+    """(value, when it was fetched, what went wrong). Asks at most once in `keep`; an old value beats none."""
     saved = next(iter(database.rows("SELECT value, at FROM outside WHERE key = ?", (key,))), None)
     old = saved and json.loads(saved["value"])
-    if saved and datetime.now(UTC) - datetime.fromisoformat(saved["at"]) < KEEP:
+    if saved and datetime.now(UTC) - datetime.fromisoformat(saved["at"]) < keep:
         return old, saved["at"], None
     mine = (str(database.path()), key)
     if mine in _failed and time.monotonic() - _failed[mine][0] < REST:
@@ -76,6 +77,18 @@ def _number(symbol: str) -> dict:
         earlier = bars[bars["date"] <= (end - timedelta(days=days)).isoformat()]
         return None if earlier.empty else float(earlier["close"].iloc[-1])
     return {"now": float(bars["close"].iloc[-1]), "date": end.isoformat(), "month": before(30), "year": before(365)}
+
+
+def history(key: str, days: int = 800) -> tuple[list[list], str | None]:
+    """([day, closing value] of one of NUMBERS, what went wrong). Fetched at most once a day."""
+    if config.is_demo():
+        return [], "Demo mode has no figures about the economy"
+
+    def fetch() -> list[list]:
+        bars = yahoo.history(NUMBERS[key][0], days)[0].dropna(subset=["close"])
+        return [[d, float(v)] for d, v in zip(bars["date"], bars["close"], strict=True)]
+    value, _, problem = _kept(f"history:{key}", fetch, timedelta(days=1))
+    return value or [], problem
 
 
 def _bet(words: str, title: str) -> dict | None:

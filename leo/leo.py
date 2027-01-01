@@ -16,6 +16,7 @@ from engine import (
     events,
     fund_returns,
     funds,
+    habits,
     holdings_research,
     leaks,
     market,
@@ -26,6 +27,7 @@ from engine import (
     returns,
     tax,
     taxwatch,
+    whatif,
 )
 from engine import research as company_research
 from engine.evidence import Evidence, as_dicts, number
@@ -444,6 +446,51 @@ def results(symbol: str) -> dict:
                    length="four or five", empty=f"I have no quarterly figures for {info['name']} yet.")
 
 
+def _shock(question: str) -> str | None:
+    """Which of the factors of engine/whatif.py a question is about. "us" the pronoun is not the country."""
+    return next((k for k, words in _WHAT_MOVES.items() if re.search(words, question, 0 if k == "us" else re.I)), None)
+
+
+def what_if(question: str) -> dict:
+    """What a fall or rise named in the question might do to the user's holdings."""
+    size = re.search(r"(\d+(?:\.\d+)?)\s*(?:%|per ?cent)", question)
+    factor = _shock(question) or "india"
+    way = -1 if _DOWN.search(question) else 1
+    if factor == "dollar" and re.search(r"\brupee\b", question, re.I) and not re.search(r"\bdollar\b", question, re.I):
+        way = -way  # a weaker rupee is a dearer dollar
+    change = way * float(size[1] if size else 20 if factor in ("india", "us") else 10)
+    try:
+        found = whatif.build({factor: change})
+    except ValueError as e:
+        return _answer("", [], empty=f"{e}.")
+    if not found["holdings"]:
+        return _answer("", [], empty="There are no priced holdings yet. Add your trades on the Portfolio page.")
+    if found["missing"]:
+        return _answer("", [], empty=f"I have no price history for {found['missing'][0]} to work this out from.")
+    inr = lambda amount: money(abs(amount), "INR", 0)  # noqa: E731
+    did = lambda amount: f"{'lose' if amount < 0 else 'gain'} about {inr(amount)}"  # noqa: E731
+    source = "Your holdings and their weekly moves over two years"
+    if found["no_link"]:
+        facts = [f"If this happens: {whatif.words(found)}. None of your holdings has a clear link to it in the past "
+                 "two years of prices. That does not mean it would have no effect."]
+    else:
+        facts = [f"If this happens: {whatif.words(found)}. Going by past habits, your holdings would "
+                 f"{did(found['amount'])}, which is {abs(found['change_pct']):.1f}%."]
+        facts += [f"{h['name']} would {did(h['amount'])} ({h['change_pct']:+.1f}%)." for h in
+                  sorted(found["holdings"], key=lambda h: -abs(h["amount"]))[:3] if h["parts"]]
+    facts.append("This uses how each holding moved in the past two years. It is not a forecast, and a real panic is "
+                 "usually worse.")
+    return _answer("What would this do to my holdings?", [Evidence("portfolio", f, source) for f in facts],
+                   length="three or four")
+
+
+def habits_of(symbol: str) -> dict:
+    """The share's past falls, and what holding it for a while brought."""
+    return _answer(f"How has the price of {database.instrument(symbol)['name']} behaved in the past?",
+                   [Evidence("price", t, "Calculated from daily prices", symbol=symbol)
+                    for t in habits.lines(habits.build(symbol))], length="three or four")
+
+
 def the_economy() -> dict:
     """The rupee, oil, interest and the odds on central banks."""
     found, facts = outside.economy(), []
@@ -467,6 +514,14 @@ _SIDES = re.compile(r"\b(?:for and against|pros and cons|bull\w*|bear\w*|strengt
 
 _COMPANIES = re.compile(r"\b(?:compan(?:y|ies)|research|results?|earnings|chang\w+|new|in common|strengths?|"
                         r"weakness\w*)\b", re.I)
+_WHAT_IF = re.compile(r"\bwhat (?:if|happens (?:if|when|to my)|would happen)\b|"
+                      r"\bif (?:the )?(?:\w+ ){0,3}(?:falls?|drops?|crash\w*|rises?|jumps?|weakens?)\b", re.I)
+_WHAT_MOVES = {"oil": r"\b(?:oil|crude|brent)\b", "dollar": r"\b(?:dollar|rupee)\b",
+               "us": r"\b(?:US|USA|America\w*|Wall Street|S&P|Nasdaq)\b",
+               "india": r"\b(?:nifty|sensex|market|india\w*)\b"}
+_DOWN = re.compile(r"\b(?:fall\w*|fell|drop\w*|crash\w*|down|lower|los\w+|weak\w*|correct\w*)\b", re.I)
+_HABITS = re.compile(r"\b(?:worst|deepest|biggest) (?:falls?|drops?|crash\w*)\b|\brecover\w*\b|\bhabits?\b|"
+                     r"\b(?:hold|held|holding|keep\w*) .*\b(?:years?|months?|long)\b", re.I)
 _UNUSUAL = re.compile(r"\b(?:unusual\w*|strange\w*|detective|abnormal\w*)\b", re.I)
 # Needs a word for an event and a word for the future, or "coming up" on its own.
 _EVENT = r"(?:results?|earnings|dividends?|board meetings?|bonus|split|events?)"
@@ -497,7 +552,15 @@ _GENERAL = re.compile(r"\b(?:markets?|stocks?|shares?|prices?|index|indices|news
 _WHY = re.compile(r"\bwhy\b", re.I)
 _ADVICE = re.compile(r"\b(?:should i|buy|sell|hold|invest in|worth it|recommend\w*)\b", re.I)
 _COMMON_WORDS = {"IDEA", "COST", "TITAN", "TRENT", "ETERNAL", "BEL", "HAL", "BSE", "META", "DIS", "IOC", "ENRIN",
-                 "ACE", "AMBER", "CLEAN", "CUB", "CUPID", "FACT", "REC", "RITES", "SAIL"}
+                 "OIL", "ACE", "AMBER", "CLEAN", "CUB", "CUPID", "FACT", "REC", "RITES", "SAIL"}
+
+
+def _named(name: str, longest: list[str], question: str) -> bool:
+    """True if the question has this name by itself. "State Bank of India" does not name Bank of India."""
+    for other in longest:
+        if len(other) > len(name) and name.lower() in other.lower():
+            question = re.sub(rf"\b{re.escape(other)}\b", " ", question, flags=re.I)
+    return bool(re.search(rf"\b{re.escape(name)}\b", question, re.I))
 
 
 def find_symbols(question: str) -> list[str]:
@@ -505,11 +568,13 @@ def find_symbols(question: str) -> list[str]:
     found = set(news_source.match(question))
     typed = set(re.findall(r"[A-Z0-9&-]+", question.upper()))
     exact = set(re.findall(r"[A-Z0-9&-]+", question))
-    for row in database.rows("SELECT symbol, name FROM instruments"):
-        symbol, first = row["symbol"], news_source._short(row["name"])
+    names = {r["symbol"]: news_source._short(r["name"]) for r in database.rows("SELECT symbol, name FROM instruments")}
+    longest = sorted((n for n in names.values() if len(n) > 4 and re.search(rf"\b{re.escape(n)}\b", question, re.I)),
+                     key=len, reverse=True)
+    for symbol, first in names.items():
         if (symbol in exact and len(symbol) > 1 or
                 symbol in typed and len(symbol) > 2 and symbol not in _COMMON_WORDS or
-                len(first) > 4 and re.search(rf"\b{re.escape(first)}\b", question, re.I)):
+                len(first) > 4 and _named(first, longest, question)):
             found.add(symbol)
     if "reliance" in question.lower():
         found.add("RELIANCE")
@@ -526,7 +591,11 @@ def ask(question: str, symbol: str | None = None) -> dict:
     if not symbols and symbol and not markets and not _MINE.search(question):
         stocks = [database.instrument(symbol)["symbol"]]
 
-    if _COMING.search(question) and not _WHY.search(question):
+    if _WHAT_IF.search(question) and not stocks and _shock(question):
+        used, result = ["data"], what_if(question)
+    elif len(stocks) == 1 and _HABITS.search(question) and not _WHY.search(question):
+        used, result = ["data"], habits_of(stocks[0])
+    elif _COMING.search(question) and not _WHY.search(question):
         days = 7 if re.search(r"this week|tomorrow", question, re.I) else 14 if "next week" in question.lower() else 30
         about = {w for w, words in {"results": r"\bresults?\b|\bearnings\b", "dividend": r"\bdividend"}.items()
                  if re.search(words, question, re.I)}

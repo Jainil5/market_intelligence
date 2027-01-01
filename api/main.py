@@ -31,6 +31,7 @@ from engine import (
     forecasts,
     fund_returns,
     funds,
+    habits,
     holdings_research,
     indicators,
     leaks,
@@ -47,8 +48,9 @@ from engine import (
     tax,
     taxwatch,
     wealth,
+    whatif,
 )
-from leo import briefs, client, detective, draft_alert, leo, monthly, mywhy, worry
+from leo import briefs, client, detective, draft_alert, investigate, leo, monthly, mywhy, tasks, worry
 from sources import news
 
 LOCAL = {"127.0.0.1", "localhost", "::1"}
@@ -168,6 +170,12 @@ class ScreenRequest(BaseModel):
     sectors: list[str] = []
     sort_by: str = "market_cap"
     highest_first: bool = True
+
+
+@app.get("/habits/{symbol}", tags=["markets"])
+def price_habits(symbol: str):
+    """Deep falls and how long they lasted, what holding it for a while brought, and its good and bad weeks."""
+    return habits.build(symbol)
 
 
 @app.post("/screener", tags=["markets"])
@@ -345,6 +353,18 @@ def portfolio_checkup():
 def portfolio_research():
     """Every company you own: what changed since you last looked, what they have in common, and your own reasons."""
     return market.plain(holdings_research.build())
+
+
+class WhatIf(BaseModel):
+    moves: dict[str, float] = Field({}, description="Percent, by factor: india, us, dollar, oil", max_length=4)
+    stock: str | None = Field(None, description="One of your stocks with a change of its own")
+    stock_change_pct: float = 0
+
+
+@app.post("/portfolio/what-if", tags=["portfolio"])
+def what_if(body: WhatIf):
+    """What a move of the market, the dollar, oil or one stock might do to your holdings, going by past habits."""
+    return market.plain(whatif.build(body.moves, body.stock, body.stock_change_pct))
 
 
 @app.get("/portfolio/matters", tags=["portfolio"])
@@ -624,6 +644,62 @@ class Question(BaseModel):
 @app.post("/leo/ask", tags=["leo"])
 def ask(body: Question):
     return leo.ask(body.question, body.symbol)
+
+
+@app.post("/leo/investigate", tags=["leo"])
+def investigation(body: Question):
+    """Leo looks into a question step by step. Takes seconds without the local AI, and minutes with it."""
+    report = investigate.run(body.question, body.symbol)
+    return {**report, "id": investigate.save(report)}
+
+
+@app.get("/leo/reports", tags=["leo"])
+def leo_reports():
+    return investigate.reports()
+
+
+@app.get("/leo/reports/{number}", tags=["leo"])
+def leo_report(number: int):
+    return investigate.report(number)
+
+
+@app.delete("/leo/reports/{number}", tags=["leo"], status_code=204)
+def delete_leo_report(number: int):
+    investigate.delete(number)
+
+
+class NewTask(BaseModel):
+    question: str = Field(min_length=5, max_length=500)
+    repeat: Literal["daily", "weekly", "results"]
+    symbol: str | None = None
+    tell: Literal["new", "always"] = "new"
+
+
+@app.get("/leo/tasks", tags=["leo"])
+def leo_tasks():
+    """Questions Leo looks into again and again."""
+    return tasks.every()
+
+
+@app.post("/leo/tasks", tags=["leo"], status_code=201)
+def new_leo_task(body: NewTask):
+    return tasks.add(body.question, body.repeat, body.symbol, body.tell)
+
+
+@app.post("/leo/tasks/{number}/run", tags=["leo"])
+def run_leo_task(number: int):
+    """Run it now. The report says which facts no earlier run had found."""
+    return tasks.run(number, message=False)
+
+
+@app.put("/leo/tasks/{number}", tags=["leo"])
+def switch_leo_task(number: int, active: bool):
+    return tasks.set_active(number, active)
+
+
+@app.delete("/leo/tasks/{number}", tags=["leo"], status_code=204)
+def delete_leo_task(number: int):
+    tasks.delete(number)
 
 
 @app.get("/leo/why/{symbol}", tags=["leo"])

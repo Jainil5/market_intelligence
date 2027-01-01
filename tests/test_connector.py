@@ -60,7 +60,8 @@ def test_over_a_real_connection(tmp_path):
              ("get_news", {"symbol": "TCS"}), ("get_forecast", {"symbol": "BTC"}), ("get_data_status", {}),
              ("get_portfolio", {}), ("get_portfolio_checkup", {}), ("get_portfolio_research", {}),
              ("get_what_matters", {}), ("get_tax_dates", {}), ("get_monthly_review", {}), ("get_red_flags", {}),
-             ("get_money_leaks", {})]
+             ("get_money_leaks", {}), ("what_if", {"india_pct": -20}), ("get_leo_reports", {}),
+             ("get_price_habits", {"symbol": "TCS"})]
 
     async def work(client):
         assert {t.name for t in (await client.list_tools()).tools} == {name for name, _ in calls}

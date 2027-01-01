@@ -49,7 +49,8 @@ PRICES_OLD = timedelta(days=5)  # a long weekend is not a fault
 SLOW_SECONDS = 60
 JAVA = (17, 21)  # the versions Spark says it runs on
 JOBS = {"prices": "prices and company reports", "news": "news", "pipeline": "forecasts", "backup": "backup",
-        "results": "results", "large deals": "large deals"}
+        "results": "results", "large deals": "large deals",
+        "leo tasks": "Leo's tasks"}
 
 
 @dataclass(frozen=True)

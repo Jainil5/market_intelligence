@@ -2,7 +2,7 @@ import pandas as pd
 import streamlit as st
 
 from app import research_view, ui
-from engine import config, database, events, forecasts, indicators, jumps, market, portfolio, screener
+from engine import config, database, events, forecasts, habits, indicators, jumps, market, portfolio, screener
 from engine.text import money
 from leo import leo
 from sources import news
@@ -124,6 +124,39 @@ def research() -> None:
     research_view.draw(symbol)
 
 
+def price_habits() -> None:
+    found = habits.build(symbol)
+    if not found["since"]:
+        st.write("Too few saved prices for this.")
+        return
+    st.write(f"How this price has behaved since {ui.day(found['since'])}. The past, not what comes next.")
+    st.markdown("**Keeping it for a while**")
+    if found["held"]:
+        ui.table([{"Kept for": h["name"], "Lost money": habits.often(h["lost_pct"]).capitalize(),
+                   "Worst": h["worst_pct"], "Middle": h["middle_pct"], "Best": h["best_pct"]} for h in found["held"]],
+                 {"Worst": "change", "Middle": "change", "Best": "change"}, key="habits-held")
+        st.caption("Bought on every trading day there was, and looked at again after that time. “Middle” means half of "
+                   "the results were better and half worse.")
+    else:
+        st.write("Too short a history.")
+    st.markdown("**Deepest falls**")
+    if found["falls"]:
+        ui.table([{"High": f["from"], "Low": f["low"], "Fall": f["pct"], "Days down": f["days_down"],
+                   "Back at the high": ui.day(f["back"]) if f["back"] else "Not yet",
+                   "Days to come back": f"{f['days_back']}" if f["back"] else "–"} for f in found["falls"]],
+                 {"High": "date", "Low": "date", "Fall": "change", "Days down": "number"}, key="habits-falls")
+    else:
+        st.write(f"It has not fallen {habits.DEEP:.0f}% or more from a high in this time.")
+    if m := found["market"]:
+        st.markdown(f"**In good and bad weeks of the {ui.text(found['index'])}**")
+        ui.table([{"Weeks": f"{m[f'{way}_weeks']} weeks when it {word}", found["index"]: m[f"market_{way}_pct"],
+                   info["name"]: m[f"own_{way}_pct"]} for way, word in (("up", "rose"), ("down", "fell"))],
+                 {found["index"]: "change", info["name"]: "change"}, key="habits-market")
+        st.caption(f"Averages. In {m['rose_while_market_fell_pct']:.0f}% of the bad weeks it rose all the same.")
+    with st.expander("How this is worked out"):
+        st.markdown("\n".join(f"- {n}" for n in found["notes"]))
+
+
 def dividends() -> None:
     if info["market"] == "CRYPTO":
         st.write("Coins do not pay dividends.")
@@ -170,8 +203,8 @@ def stories() -> None:
         st.write("No saved news mentions this.")
 
 
-names = {"Chart": chart, "Why it moved": explain, "Company": company, "Research": research, "Dividends": dividends,
-         "News": stories, "Forecast": forecast}
+names = {"Chart": chart, "Why it moved": explain, "Company": company, "Research": research,
+         "Price habits": price_habits, "Dividends": dividends, "News": stories, "Forecast": forecast}
 for tab, draw in zip(st.tabs(list(names), on_change="rerun", key="stock-tab"), names.values(), strict=True):
     if tab.open:  # the others are not worked out until they are looked at
         with tab:

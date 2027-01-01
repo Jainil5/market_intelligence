@@ -6,6 +6,7 @@ Unusual moves in the user's stocks are reported after 19:10, and those in the US
 New quarterly results are told the day they come out.
 A reminder of tomorrow's results and dividends comes at 20:00. If the user asked for one message a day, the last two
 become one evening message about what needs a look. A serious red flag is always told at once.
+Leo's own tasks run at 19:45, on Saturday at 09:30, or after a company's results.
 The review of last month comes on the 1st. What the user entered is backed up at 21:10.
 Jobs only run while the laptop is awake.
 """
@@ -33,7 +34,7 @@ from engine import (
     redflags,
     results_day,
 )
-from leo import briefs, detective, worry
+from leo import briefs, detective, tasks, worry
 from sources import news
 
 log = logging.getLogger("worker")
@@ -106,6 +107,13 @@ def moves_job() -> None:
     notify.deliver()
 
 
+def tasks_job() -> None:
+    """Questions the user gave Leo to look into again and again."""
+    if tasks.due():
+        _logged("leo tasks", tasks.run_due)
+        notify.deliver()
+
+
 def backup_job() -> None:
     def work():
         problems = backup.save()
@@ -122,6 +130,7 @@ def catch_up() -> None:
     news_job()
     daily_job()
     brief_job()
+    tasks_job()
 
 
 def alerts_job() -> None:
@@ -160,6 +169,7 @@ def main() -> None:
         timezone="Asia/Kolkata", job_defaults={"coalesce": True, "max_instances": 1, "misfire_grace_time": 6 * 3600})
     scheduler.add_job(news_job, "interval", minutes=30)
     scheduler.add_job(results_job, "interval", minutes=5)
+    scheduler.add_job(tasks_job, "interval", minutes=10)
     # 06:30 in India: the Indian, US and crypto (UTC) days are all finished by then.
     scheduler.add_job(daily_job, "cron", hour=6, minute=30)
     scheduler.add_job(evening_job, "cron", hour=19, minute=10)

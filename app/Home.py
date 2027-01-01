@@ -29,6 +29,9 @@ st.navigation({
         st.Page("screens/ask_leo.py", title="Ask Leo", icon=":material/forum:", url_path="leo"),
     ],
     "Research": [
+        st.Page("screens/investigate_page.py", title="Investigate", icon=":material/travel_explore:",
+                url_path="investigate"),
+        st.Page("screens/whatif_page.py", title="What if", icon=":material/thunderstorm:", url_path="what-if"),
         st.Page("screens/companies_page.py", title="My companies", icon=":material/domain:", url_path="companies"),
         st.Page("screens/leaks_page.py", title="Money leaks", icon=":material/water_drop:", url_path="leaks"),
         st.Page("screens/screener_page.py", title="Screener", icon=":material/filter_alt:", url_path="screener"),

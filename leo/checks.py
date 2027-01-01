@@ -25,6 +25,12 @@ def _supported(number: str, facts: list[str]) -> bool:
                else float(number) == float(f) for f in facts)
 
 
+def advises(text: str) -> str | None:
+    """The words in which a text tells someone what to do with an investment, or None."""
+    found = _ADVICE.search(_ALLOWED.sub("", text))
+    return found and found.group()
+
+
 def problems(answer: str, evidence: list[Evidence]) -> list[str]:
     """Reasons to reject an answer. Empty means it passed."""
     found = []
@@ -42,8 +48,8 @@ def problems(answer: str, evidence: list[Evidence]) -> list[str]:
     body = _CITE.sub("", answer)
     if invented := sorted({n for n in _numbers(body) if not _supported(n, facts)}):
         found.append(f"Numbers that are not in the evidence: {', '.join(invented)}")
-    if advice := _ADVICE.search(_ALLOWED.sub("", body)):
-        found.append(f"Sounds like advice: {advice.group()!r}")
+    if advice := advises(body):
+        found.append(f"Sounds like advice: {advice!r}")
     if len(answer) > 1800:
         found.append("Too long")
     return found

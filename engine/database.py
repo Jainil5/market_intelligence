@@ -87,6 +87,13 @@ CREATE TABLE IF NOT EXISTS reasons (  -- why the user owns or watches something,
 CREATE TABLE IF NOT EXISTS research_seen (  -- the points on the Research tab, to show what is new the next time
   symbol TEXT NOT NULL REFERENCES instruments(symbol), day TEXT NOT NULL, points TEXT NOT NULL,
   PRIMARY KEY (symbol, day));
+CREATE TABLE IF NOT EXISTS leo_tasks (  -- questions Leo looks into again and again; `seen` are the facts already told
+  id INTEGER PRIMARY KEY AUTOINCREMENT, question TEXT NOT NULL, symbol TEXT REFERENCES instruments(symbol),
+  repeat TEXT NOT NULL, tell TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL,
+  last_run TEXT, seen TEXT NOT NULL DEFAULT '[]', mark TEXT);
+CREATE TABLE IF NOT EXISTS leo_reports (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, task INTEGER, question TEXT NOT NULL, at TEXT NOT NULL,
+  report TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS explanations (
   id INTEGER PRIMARY KEY, symbol TEXT NOT NULL, date TEXT NOT NULL, text TEXT NOT NULL,
   strength TEXT NOT NULL, evidence TEXT NOT NULL, created_at TEXT NOT NULL);

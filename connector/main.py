@@ -22,6 +22,7 @@ from engine import (
     events,
     forecasts,
     fund_returns,
+    habits,
     holdings_research,
     indicators,
     leaks,
@@ -35,9 +36,10 @@ from engine import (
     screener,
     taxwatch,
     wealth,
+    whatif,
 )
 from engine.evidence import as_dicts, number
-from leo import detective, leo, monthly, mywhy, worry
+from leo import detective, investigate, leo, monthly, mywhy, worry
 from sources import news
 
 INSTRUCTIONS = """Market data for Indian stocks, US stocks, Bitcoin and Ethereum, from the user's own computer.
@@ -125,6 +127,14 @@ def get_economy():
     """The rupee, oil, US interest, VIX, gold and the dollar now, a month and a year ago, and the odds people who bet
     give to central bank decisions and a US recession. Odds are what a crowd expects, not a forecast by this app."""
     return outside.economy()
+
+
+@tool
+def get_price_habits(symbol: Symbol):
+    """How a share price behaved in up to five years: its deepest falls and how long they took to recover, how often
+    holding it for 3 months to 3 years lost money, and what it did in weeks when its market rose or fell. Keep to its
+    notes: this is the past, not a forecast."""
+    return habits.build(symbol)
 
 
 @tool
@@ -274,6 +284,22 @@ def get_portfolio_research():
 
 
 @tool
+def what_if(india_pct: Annotated[float, Field(ge=-60, le=60, description="Change of the Nifty 50")] = 0,
+            us_pct: Annotated[float, Field(ge=-60, le=60, description="Change of the S&P 500")] = 0,
+            dollar_pct: Annotated[float, Field(ge=-30, le=30, description="Change of a dollar's price in rupees")] = 0,
+            oil_pct: Annotated[float, Field(ge=-70, le=150)] = 0):
+    """What a shock might do to the user's holdings, going by how each moved in the past two years. Give at least one
+    change. Tell the user it is an estimate from past habits, and give its notes."""
+    return market.plain(whatif.build({"india": india_pct, "us": us_pct, "dollar": dollar_pct, "oil": oil_pct}))
+
+
+@tool
+def get_leo_reports(number: Annotated[int | None, Field(description="One report in full; a list if left out")] = None):
+    """Reports of the questions Leo looked into for the user, with every step and the evidence."""
+    return investigate.report(number) if number else {"reports": investigate.reports()}
+
+
+@tool
 def get_what_matters():
     """The few things in the user's portfolio that need a look today, what was put aside, and why their money moved in
     the latest session: the market, the sectors, or the stocks themselves. Do not say what to buy or sell."""
@@ -295,8 +321,9 @@ def get_monthly_review(month: Annotated[str | None, Field(
     return market.plain({**found, "summary": monthly.verdict(found)})
 
 
-TOOLS = [get_economy, get_results, search_instruments, get_quote, get_price_history, get_calendar, research_stock,
-         get_company_research, why_did_it_move, backtest_rule, get_unusual_moves, get_red_flags, get_market,
+TOOLS = [get_economy, get_price_habits, get_results, search_instruments, get_quote, get_price_history, get_calendar,
+         research_stock, get_company_research,
+         why_did_it_move, backtest_rule, get_unusual_moves, get_red_flags, get_market,
          scan_market, get_news, get_forecast, get_data_status]
 
 
@@ -309,7 +336,7 @@ def get_money_leaks():
 
 
 PRIVATE = [get_portfolio, get_portfolio_checkup, get_portfolio_research, get_what_matters, get_tax_dates,
-           get_monthly_review, get_money_leaks]
+           get_monthly_review, get_money_leaks, what_if, get_leo_reports]
 
 
 def shares_portfolio() -> bool:

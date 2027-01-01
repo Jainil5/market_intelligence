@@ -69,10 +69,12 @@ worker catches up when it is back. After you move the project or change its Pyth
 |---|---|
 | Today | Your profit against the Nifty 50, markets, biggest moves, watchlist, news about what you own |
 | What matters | The few things to look at today, why your money moved, red flags in company notices, tax dates, a monthly review |
+| Investigate | Give Leo a question to look into step by step, or a task it repeats every day, every week or after results |
+| What if | What a fall of the market, a dearer dollar or dearer oil might do to your holdings |
 | My companies | Every company you own in one list: what changed, your own reasons, and problems they share |
 | Money leaks | What your mutual funds cost without being noticed, in rupees |
 | Portfolio | Shares, crypto and mutual funds in one total, a check-up of how your money is spread, return against the Nifty 50, dividends, capital gains for tax, trades, adding and importing |
-| Stock | Chart, why it moved, company numbers, research (both sides of a company), dividends, news, forecast |
+| Stock | Chart, why it moved, company numbers, research (both sides of a company), price habits (deep falls, and what holding it brought), dividends, news, forecast |
 | Results | The newest quarterly results of what you own or watch, what they changed, and how the share price took them |
 | Economy | The rupee, oil, US interest and other outside numbers, and the odds on what central banks do next |
 | Compare | Up to five stocks, indices or coins on one chart, and whether they move together |
@@ -142,6 +144,7 @@ itself, so nothing needs to be left running. It then has these tools, all read-o
 | Tool | What Claude gets |
 |---|---|
 | `search_instruments` | Symbols by name |
+| `get_price_habits` | Past deep falls, how long they lasted, and what holding a share brought |
 | `backtest_rule` | How a simple rule would have done on past prices |
 | `get_unusual_moves` | Stocks that moved far more than usual, and the filings and news around that time |
 | `get_results` | The newest quarterly results of a company and what they changed |
@@ -154,7 +157,7 @@ itself, so nothing needs to be left running. It then has these tools, all read-o
 | `get_market`, `scan_market` | A whole market: summary, or the stock screener |
 | `get_news`, `get_forecast` | Headlines and filings; model estimates with their track record |
 | `get_data_status` | What is saved and how fresh it is |
-| `get_portfolio`, `get_portfolio_checkup`, `get_portfolio_research`, `get_what_matters`, `get_tax_dates`, `get_monthly_review`, `get_money_leaks` | Your holdings, how they are spread, what changed at the companies you own and your own reasons, what needs a look, tax dates, the monthly review and what your mutual funds cost. **Off** unless you set `MI_MCP_PORTFOLIO` to `1` |
+| `get_portfolio`, `get_portfolio_checkup`, `get_portfolio_research`, `get_what_matters`, `get_tax_dates`, `get_monthly_review`, `get_money_leaks`, `what_if`, `get_leo_reports` | Your holdings, how they are spread, what changed at the companies you own and your own reasons, what needs a look, tax dates, the monthly review what your mutual funds cost, what a shock might do, and Leo's reports. **Off** unless you set `MI_MCP_PORTFOLIO` to `1` |
 
 What Claude reads is sent to Anthropic. That is why the portfolio is off by default. The connector works with Claude
 on this computer (Claude Desktop and Claude Code), not with claude.ai in a browser.
@@ -214,6 +217,26 @@ winner, because this app does not say what to buy or sell.
 
 The way of working, with analysts who gather facts and two sides who argue, comes from
 [TradingAgents](https://github.com/TauricResearch/TradingAgents) by Tauric Research. The code here is our own.
+
+### Let Leo investigate
+
+Ask something wide on **Investigate**, such as "How does HDFC Bank compare with State Bank of India?".
+
+- With the local AI on, Leo picks each lookup after reading what the last one brought, up to 7 steps. Without it, fixed
+  rules pick them, up to 10.
+- It can only use the lookups in `leo/toolbox.py`. They all read: none can trade, change your data or open a web page
+  that a headline names.
+- The report shows every step, its evidence, and what was looked for but not found.
+
+**Tasks** are questions Leo repeats by itself: every evening (19:45 Indian time), every Saturday morning, or after a
+company's results. You get a message only if a run finds a fact that no earlier run had. Daily prices do not count as
+new. The worker must be running.
+
+### What if
+
+Each holding's weekly moves over two years are compared with those of its market, oil and the dollar. The same link is
+then applied to the shock you choose. A link to oil or the dollar counts only if it is clear in the numbers. It is an
+estimate from past habits, and does not say how likely the shock is.
 
 ### My companies
 

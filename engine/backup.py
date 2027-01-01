@@ -25,8 +25,10 @@ TABLES = {
     "fund_holdings": ["id", "name", "isin", "code", "folio", "units", "nav", "nav_date", "source"],
     "fund_entries": ["id", "holding", "date", "kind", "units", "amount"],
     "reasons": ["symbol", "text", "at"],
+    "leo_tasks": ["id", "question", "symbol", "repeat", "tell", "active", "created_at"],
 }
-ADDED_LATER = ("fund_holdings", "fund_entries", "reasons")  # backups from before these existed can still be read
+# Backups from before these existed can still be read.
+ADDED_LATER = ("fund_holdings", "fund_entries", "reasons", "leo_tasks")
 # The model's past forecasts cannot be made again. They are added to what is there, never replaced.
 FORECASTS = ["symbol", "kind", "horizon", "as_of", "base_price", "predicted_price", "low", "high", "model_version",
              "created_at", "actual_date", "actual_price", "checked_at"]

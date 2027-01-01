@@ -12,12 +12,13 @@ from tests.conftest import day
 PAGES = config.ROOT / "app" / "screens"
 TABS = [("portfolio.py", "portfolio-tab", t) for t in
         ("Holdings", "Check-up", "Against the Nifty 50", "Dividends", "Tax", "Trades", "Add or import")] + [
-       ("stock.py", "stock-tab", t) for t in ("Chart", "Why it moved", "Company", "Research", "Dividends",
-                                              "News", "Forecast")] + [
+       ("stock.py", "stock-tab", t) for t in ("Chart", "Why it moved", "Company", "Research", "Price habits",
+                                              "Dividends", "News", "Forecast")] + [
        ("data.py", "data-tab", t) for t in ("Prices and news", "Setup check", "Backup", "Connections")] + [
        ("backtest_page.py", "backtest-tab", t) for t in ("Summary", "On every stock", "Every trade", "Report")] + [
        ("matters_page.py", "matters-tab", t) for t in
        ("Look at", "Why it moved", "Red flags", "Tax dates", "Monthly review")] + [
+       ("investigate_page.py", "investigate-tab", t) for t in ("Ask", "Leo's tasks", "Reports")] + [
        ("leaks_page.py", "leaks-tab", t) for t in ("Cost", "Other findings", "Funds")]
 
 
