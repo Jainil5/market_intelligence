@@ -120,13 +120,12 @@ def predict(candles: DataFrame, horizon: int, today: date | None = None) -> int:
 
 def _save(db, frame: pd.DataFrame, kind: str, horizon: int, version: str) -> int:
     now = database.now()
-    before = db.total_changes
-    db.executemany(
+    # rowcount, not total_changes: that one also counts what the triggers in engine/database.py do.
+    return db.executemany(
         """INSERT OR IGNORE INTO predictions (symbol, kind, horizon, as_of, base_price, predicted_price, low, high,
              model_version, created_at, actual_date, actual_price, checked_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
         [(r.symbol, kind, horizon, r.as_of, r.base_price, r.predicted_price, r.low, r.high, version, now,
-          r.actual_date, r.actual_price, now if kind == "backtest" else None) for r in frame.itertuples()])
-    return db.total_changes - before
+          r.actual_date, r.actual_price, now if kind == "backtest" else None) for r in frame.itertuples()]).rowcount
 
 
 def _folder(version: str):

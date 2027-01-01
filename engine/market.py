@@ -2,6 +2,7 @@
 
 import logging
 import time as time_module
+from bisect import bisect_right
 from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime, time, timedelta
@@ -9,9 +10,10 @@ from decimal import Decimal
 from threading import Lock
 from zoneinfo import ZoneInfo
 
+import numpy as np
 import pandas as pd
 
-from engine import config, database, indicators, jumps
+from engine import config, database, indicators, jumps, keep
 from sources import crypto, yahoo
 from sources.base import SourceError
 
@@ -214,8 +216,8 @@ def fresh_quote(symbol: str, stock_wait: int = 1800) -> dict | None:
 
 def freshen(symbols: Iterable[str]) -> None:
     """Bring the prices behind a portfolio screen up to date, including the exchange rate."""
-    for symbol in symbols:
-        fresh_quote(symbol)
+    with ThreadPoolExecutor(4) as pool:  # most of the time goes to waiting for answers
+        list(pool.map(fresh_quote, dict.fromkeys(symbols)))
     rate = usd_inr()
     if config.is_demo() or (rate and rate["date"] >= (datetime.now(UTC).date() - timedelta(days=1)).isoformat()):
         return
@@ -316,18 +318,21 @@ def save_fundamentals(symbol: str, facts: list[tuple[str, str, float]], source: 
                        [(symbol, field, end, value, source, database.now()) for field, end, value in facts])
 
 
+@keep.until_changed("candles", *keep.FOLLOWED)
 def overview(market: str, top: int = 5) -> dict:
     """Breadth, movers and sectors for one market on its latest complete day. Indices are kept separate."""
     if market not in config.MARKETS:
         raise ValueError(f"Market must be one of {', '.join(config.MARKETS)}")
     data = pd.DataFrame(database.rows(
-        """SELECT symbol, name, sector, date, close, previous, previous_date FROM (
-             SELECT c.symbol, i.name, i.sector, c.date, c.close,
-                    LAG(c.close) OVER w AS previous, LAG(c.date) OVER w AS previous_date,
-                    ROW_NUMBER() OVER (PARTITION BY c.symbol ORDER BY c.date DESC) AS n
-             FROM candles c JOIN tracked i USING (symbol) WHERE i.market = ?
-             WINDOW w AS (PARTITION BY c.symbol ORDER BY c.date))
-           WHERE n = 1 AND previous IS NOT NULL""", (market,)))
+        """WITH newest AS MATERIALIZED (
+             SELECT symbol, name, sector, (SELECT MAX(date) FROM candles WHERE symbol = i.symbol) AS date
+             FROM tracked i WHERE market = ?),
+           two AS MATERIALIZED (
+             SELECT *, (SELECT MAX(date) FROM candles WHERE symbol = n.symbol AND date < n.date) AS previous_date
+             FROM newest n)
+           SELECT t.symbol, name, sector, t.date, c.close, p.close AS previous, previous_date FROM two t
+           JOIN candles c ON c.symbol = t.symbol AND c.date = t.date
+           JOIN candles p ON p.symbol = t.symbol AND p.date = t.previous_date ORDER BY t.symbol""", (market,)))
     if data.empty:
         return {"market": market, "date": None, "count": 0}
     stocks = data[data["sector"] != "Index"]
@@ -375,6 +380,7 @@ def plain(value):
     return value
 
 
+@keep.until_changed("candles", *keep.FOLLOWED)
 def table(market: str) -> list[dict]:
     """One row per instrument with recent performance, from daily closes. Best over the past month first."""
     spans = {"1d": 1, "1w": 7, "1mo": 30, "3mo": 91, "1y": 365}
@@ -384,27 +390,30 @@ def table(market: str) -> list[dict]:
             "SELECT c.symbol, i.name, i.sector, i.currency, c.date, c.high, c.low, c.close, c.volume FROM candles c "
             "JOIN tracked i USING (symbol) WHERE i.market = ? AND c.date >= ? ORDER BY c.symbol, c.date",
             db, params=(market, since))
+    if data.empty:
+        return []
+    # Plain arrays: the same sums with a table for each of 500 stocks take many times longer.
+    of = {c: data[c].to_numpy() for c in ("date", "high", "low", "close", "volume")}
+    starts = np.flatnonzero(data["symbol"].ne(data["symbol"].shift()).to_numpy())
     found = []
-    for symbol, bars in data.groupby("symbol"):
-        close, last = bars["close"], bars.iloc[-1]
-        day = date.fromisoformat(last["date"])
-        row = {"symbol": symbol, "name": last["name"], "sector": last["sector"], "currency": last["currency"],
-               "date": last["date"], "close": round(last["close"], 2)}
-        for label, days in spans.items():
-            if label == "1d":
-                before = close.iloc[-2] if len(close) > 1 else None
-            else:
-                older = close[bars["date"] <= (day - timedelta(days=days)).isoformat()]
-                before = older.iloc[-1] if len(older) else None
-            row[f"change_{label}_pct"] = None if before is None else round((last["close"] / before - 1) * 100, 2)
-        rsi, daily = indicators.rsi(close).iloc[-1], close.pct_change().tail(20).std() * 100
-        year = bars[bars["date"] > (day - timedelta(days=365)).isoformat()]
-        average, usual_volume = close.tail(50).mean(), bars["volume"].iloc[-21:-1].mean()
-        row |= {"rsi_14": None if pd.isna(rsi) else round(float(rsi), 1),
-                "usual_daily_move_pct": None if pd.isna(daily) else round(float(daily), 2),
-                "from_1y_high_pct": round((last["close"] / year["high"].max() - 1) * 100, 2),
-                "from_1y_low_pct": round((last["close"] / year["low"].min() - 1) * 100, 2),
-                "from_50d_average_pct": round((last["close"] / average - 1) * 100, 2) if len(close) >= 50 else None,
-                "volume_vs_usual": round(last["volume"] / usual_volume, 2) if usual_volume > 0 else None}
+    for a, b in zip(starts, [*starts[1:], len(data)], strict=True):
+        days, high, low, close, volume = (of[c][a:b] for c in ("date", "high", "low", "close", "volume"))
+        who, last, day = data.iloc[a], float(close[-1]), date.fromisoformat(days[-1])
+        row = {"symbol": who["symbol"], "name": who["name"], "sector": who["sector"], "currency": who["currency"],
+               "date": days[-1], "close": round(last, 2)}
+        for label, ago in spans.items():
+            # How many days there are up to then. Dates are text that sorts by time.
+            n = len(close) - 1 if label == "1d" else bisect_right(days, (day - timedelta(days=ago)).isoformat())
+            row[f"change_{label}_pct"] = round((last / float(close[n - 1]) - 1) * 100, 2) if n else None
+        rsi, moves = indicators.last_rsi(close), close[-21:][1:] / close[-21:][:-1] - 1
+        year = bisect_right(days, (day - timedelta(days=365)).isoformat())
+        usual_volume = float(volume[-21:-1].mean()) if len(volume) > 1 else 0
+        row |= {"rsi_14": None if rsi is None else round(float(rsi), 1),
+                "usual_daily_move_pct": round(float(moves.std(ddof=1)) * 100, 2) if len(moves) > 1 else None,
+                "from_1y_high_pct": round((last / float(high[year:].max()) - 1) * 100, 2),
+                "from_1y_low_pct": round((last / float(low[year:].min()) - 1) * 100, 2),
+                "from_50d_average_pct": round((last / float(close[-50:].mean()) - 1) * 100, 2)
+                if len(close) >= 50 else None,
+                "volume_vs_usual": round(float(volume[-1]) / usual_volume, 2) if usual_volume > 0 else None}
         found.append(row)
     return sorted(found, key=lambda r: -(r["change_1mo_pct"] if r["change_1mo_pct"] is not None else -1e9))

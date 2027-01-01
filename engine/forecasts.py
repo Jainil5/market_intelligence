@@ -9,7 +9,7 @@ import math
 
 import pandas as pd
 
-from engine import database
+from engine import database, keep
 
 HORIZONS = (1, 5)  # trading days ahead
 MIN_DAYS = 20  # separate days of results needed before we judge a model
@@ -68,6 +68,7 @@ def score(done: pd.DataFrame, horizon: int) -> dict:
     }
 
 
+@keep.until_changed("predictions")
 def track_record(horizon: int, kind: str = "live", symbol: str | None = None) -> dict:
     found = database.rows(
         """SELECT * FROM predictions WHERE kind = ? AND horizon = ? AND actual_date IS NOT NULL

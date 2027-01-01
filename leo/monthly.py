@@ -69,8 +69,8 @@ def _headlines(symbol: str, start: str, end: str) -> dict | None:
     info = database.instrument(symbol)
     if info["market"] not in detective.MARKETS:
         return None
-    days = [c for c in detective.cases(info["market"], back=50)["cases"]
-            if c["symbol"] == symbol and start <= c["date"] <= end and c["evidence"]]
+    days = [c for c in detective.cases(info["market"], back=50, only=symbol)["cases"]
+            if start <= c["date"] <= end and c["evidence"]]
     if not days:
         return None
     best = max(days, key=lambda c: c["times_usual"])

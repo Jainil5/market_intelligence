@@ -7,7 +7,7 @@ from datetime import UTC, date, datetime, timedelta
 
 import pandas as pd
 
-from engine import config, database, events, market, notify
+from engine import config, database, events, keep, market, notify
 from engine.evidence import Evidence
 from engine.text import moved
 from leo.agents import NewsAgent, strength
@@ -21,6 +21,7 @@ _DAYS = 60  # what counts as usual for a stock
 _FEED = {"IN": "BSE announcements", "US": "Yahoo Finance"}
 
 
+@keep.until_changed("candles", *keep.FOLLOWED)
 def _moves(code: str, back: int) -> pd.DataFrame:
     """Daily moves of the newest `back` trading days, next to the market, the sector and the stock's own habits."""
     since = (datetime.now(UTC).date() - timedelta(days=150 + back * 2)).isoformat()
@@ -76,8 +77,9 @@ def _news_saved(code: str, day: str) -> bool:
                                (start + timedelta(days=1)).astimezone(UTC).isoformat(timespec="seconds"))))
 
 
-def cases(code: str = "IN", back: int = 1) -> dict:
-    """Unusual moves of the newest `back` trading days, the user's own stocks first."""
+@keep.until_changed("candles", "news_items", "news_links", "events", "announcements", *keep.FOLLOWED)
+def cases(code: str = "IN", back: int = 1, only: str | None = None) -> dict:
+    """Unusual moves of the newest `back` trading days, the user's own stocks first. `only` is one symbol."""
     if code not in MARKETS:
         raise ValueError(f"Market must be one of {', '.join(MARKETS)}")
     moves = _moves(code, back)
@@ -86,6 +88,8 @@ def cases(code: str = "IN", back: int = 1) -> dict:
     mine, agent, found = set(events.mine()), NewsAgent(), []
     saved = {day: _news_saved(code, day) for day in moves["date"].unique()}
     picked = moves[(moves["times"] >= TIMES_USUAL) & (moves["own"].abs() >= AT_LEAST_PCT)]
+    if only:
+        picked = picked[picked["symbol"] == only]
     for m in picked.to_dict("records"):
         evidence = _events(m["symbol"], m["date"], m["own"], m["previous"])
         evidence += agent.around(m["symbol"], m["date"], limit=4)

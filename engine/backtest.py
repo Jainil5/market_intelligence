@@ -12,7 +12,7 @@ from itertools import pairwise
 import numpy as np
 import pandas as pd
 
-from engine import database, indicators, jumps, market, returns
+from engine import database, indicators, jumps, keep, market, returns
 
 START = 100_000  # rupees, or dollars for a US stock
 COST_PCT = 0.2  # of each purchase and each sale
@@ -242,6 +242,7 @@ def _nearby(bars: pd.DataFrame, rule: str, s: dict[str, int], cost: float, paid:
     return {"tests": len(became), "lowest": min(became, default=None), "highest": max(became, default=None)}
 
 
+@keep.until_changed("candles", *keep.FOLLOWED)
 def everywhere(code: str, rule: str, given: dict[str, int] | None = None, cost_pct: float = COST_PCT) -> dict:
     """The same rule on every followed stock of a market. One good result is easy to find; this shows how usual."""
     s = settings(rule, given)

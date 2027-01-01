@@ -1,6 +1,7 @@
 """Settings, read from environment variables each time so tests and the CLI can change them."""
 
 import os
+from functools import cache
 from pathlib import Path
 
 # PowerShell already uses "mi" for moving files, and runs that instead of this program.
@@ -23,7 +24,13 @@ def is_demo() -> bool:
 
 def data_dir() -> Path:
     """Demo and live data live in separate folders, so made-up prices can never mix with real ones."""
-    path = Path(os.environ.get("MI_DATA_DIR", ROOT / "data")) / mode()
+    return _made(os.environ.get("MI_DATA_DIR", ROOT / "data"), mode())
+
+
+@cache
+def _made(folder: str | Path, name: str) -> Path:
+    """Asked for before every read of the database, so the folder is made and looked for only once."""
+    path = Path(folder) / name
     path.mkdir(parents=True, exist_ok=True)
     return path
 

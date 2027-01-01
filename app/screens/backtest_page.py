@@ -75,17 +75,13 @@ def trades() -> None:
     st.caption("Results are after costs. “–” means the rule still owns it. Prices are restated for later splits.")
 
 
-@st.cache_data(ttl=600, show_spinner="Testing every stock you follow…")
-def test_all(code: str, rule: str, given: dict, cost: float) -> dict:
-    return backtest.everywhere(code, rule, given, cost)
-
-
 def everywhere() -> None:
     code = info["market"]
     if code not in backtest.INDEX:
         st.write("This works for Indian and US stocks.")
         return
-    w = test_all(code, rule, given, cost)
+    with st.spinner("Testing every stock you follow…"):
+        w = backtest.everywhere(code, rule, given, cost)
     if not w["stocks"]:
         st.write("Not enough saved prices. Open the Data tab and press “Download data”.")
         return

@@ -18,6 +18,17 @@ def rsi(close: pd.Series, period: int = 14) -> pd.Series:
     return (100 * gain / total.where(total > 0)).where(total != 0, 50.0)
 
 
+def last_rsi(close: np.ndarray, period: int = 14) -> float | None:
+    """The last value of `rsi`, without working out the earlier ones. Needs prices without gaps."""
+    change = np.diff(close)
+    if len(change) < period:
+        return None
+    weight = (1 - 1 / period) ** np.arange(len(change) - 1, -1, -1.0)
+    weight[1:] /= period
+    gain, loss = weight @ np.maximum(change, 0), weight @ np.maximum(-change, 0)
+    return 100 * gain / (gain + loss) if gain + loss > 0 else 50.0
+
+
 def macd(close: pd.Series) -> pd.DataFrame:
     line = ema(close, 12) - ema(close, 26)
     signal = line.ewm(span=9, adjust=False, min_periods=9).mean()

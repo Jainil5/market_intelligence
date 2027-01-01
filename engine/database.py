@@ -128,6 +128,19 @@ CREATE VIEW IF NOT EXISTS tracked AS SELECT i.* FROM instruments i LEFT JOIN ind
      OR symbol IN (SELECT symbol FROM alerts);
 """
 
+# Tables whose changes are counted, so that engine/keep.py knows when a kept result is out of date. The count starts at
+# a random number, because a new file in the same place must not look like the old one.
+COUNTED = ("instruments", "index_members", "settings", "transactions", "watchlist_items", "alerts", "candles",
+           "fundamentals", "actions", "actions_checked", "news_items", "news_links", "events", "announcements",
+           "predictions")
+SCHEMA += "CREATE TABLE IF NOT EXISTS changes (name TEXT PRIMARY KEY, n INTEGER NOT NULL) WITHOUT ROWID;" + "".join(
+    f"INSERT OR IGNORE INTO changes VALUES ('{table}', abs(random() / 2));" + "".join(
+        f"CREATE TRIGGER IF NOT EXISTS {table}_{word} AFTER {word} ON {table} "
+        # The other settings change all the time and say nothing about which stocks are followed.
+        + (f"WHEN {'OLD' if word == 'delete' else 'NEW'}.key = 'top' " if table == "settings" else "") +
+        f"BEGIN UPDATE changes SET n = n + 1 WHERE name = '{table}'; END;" for word in ("insert", "update", "delete"))
+    for table in COUNTED)
+
 _ready: set[Path] = set()
 
 

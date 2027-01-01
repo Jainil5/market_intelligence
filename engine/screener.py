@@ -6,7 +6,7 @@ from datetime import date, timedelta
 
 import pandas as pd
 
-from engine import config, database, market
+from engine import config, database, keep, market
 
 
 @dataclass(frozen=True)
@@ -95,6 +95,7 @@ def _dividends(code: str) -> dict[str, float]:
     return found
 
 
+@keep.until_changed("candles", "fundamentals", "actions", "actions_checked", *keep.FOLLOWED)
 def table(code: str) -> list[dict]:
     """Every followed stock in a market with all the fields. A number we do not have is None, never a guess."""
     if code not in config.MARKETS:
