@@ -1,0 +1,36 @@
+symbol,name,market,currency,sector,yahoo
+AAPL,Apple Inc.,US,USD,Technology,AAPL
+MSFT,Microsoft Corporation,US,USD,Technology,MSFT
+NVDA,NVIDIA Corporation,US,USD,Technology,NVDA
+AMZN,Amazon.com Inc.,US,USD,Consumer Services,AMZN
+GOOGL,Alphabet Inc.,US,USD,Technology,GOOGL
+META,Meta Platforms Inc.,US,USD,Technology,META
+TSLA,Tesla Inc.,US,USD,Automobile and Auto Components,TSLA
+AVGO,Broadcom Inc.,US,USD,Technology,AVGO
+JPM,JPMorgan Chase & Co.,US,USD,Financial Services,JPM
+V,Visa Inc.,US,USD,Financial Services,V
+MA,Mastercard Incorporated,US,USD,Financial Services,MA
+LLY,Eli Lilly and Company,US,USD,Healthcare,LLY
+UNH,UnitedHealth Group Incorporated,US,USD,Healthcare,UNH
+JNJ,Johnson & Johnson,US,USD,Healthcare,JNJ
+XOM,Exxon Mobil Corporation,US,USD,Oil Gas & Consumable Fuels,XOM
+WMT,Walmart Inc.,US,USD,Consumer Services,WMT
+COST,Costco Wholesale Corporation,US,USD,Consumer Services,COST
+PG,Procter & Gamble Company,US,USD,Fast Moving Consumer Goods,PG
+HD,Home Depot Inc.,US,USD,Consumer Services,HD
+NFLX,Netflix Inc.,US,USD,Media Entertainment & Publication,NFLX
+AMD,Advanced Micro Devices Inc.,US,USD,Technology,AMD
+ORCL,Oracle Corporation,US,USD,Technology,ORCL
+CRM,Salesforce Inc.,US,USD,Technology,CRM
+KO,Coca-Cola Company,US,USD,Fast Moving Consumer Goods,KO
+PEP,PepsiCo Inc.,US,USD,Fast Moving Consumer Goods,PEP
+BAC,Bank of America Corporation,US,USD,Financial Services,BAC
+DIS,Walt Disney Company,US,USD,Media Entertainment & Publication,DIS
+INTC,Intel Corporation,US,USD,Technology,INTC
+CSCO,Cisco Systems Inc.,US,USD,Technology,CSCO
+ADBE,Adobe Inc.,US,USD,Technology,ADBE
+BTC,Bitcoin,CRYPTO,USD,Crypto,BTC-USD
+ETH,Ethereum,CRYPTO,USD,Crypto,ETH-USD
+NIFTY50,Nifty 50 Index,IN,INR,Index,^NSEI
+SP500,S&P 500 Index,US,USD,Index,^GSPC
+NIFTYBEES,Nippon India Nifty 50 BeES (index fund),IN,INR,Index,NIFTYBEES.NS

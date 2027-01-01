@@ -1,11 +1,13 @@
 __pycache__/
 *.py[cod]
-.env
+*.egg-info/
 .venv/
-venv/
 .pytest_cache/
+.ruff_cache/
+.env
+# Portfolio database, price files and trained models. Private: never commit.
+/data/
+spark-warehouse/
+metastore_db/
+derby.log
 .DS_Store
-data_manager/data/historical_prices/*.csv
-!data_manager/data/historical_prices/.gitkeep
-node_modules/
-clients/typescript/dist/
